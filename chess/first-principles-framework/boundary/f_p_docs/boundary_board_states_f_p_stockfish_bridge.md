@@ -19,6 +19,9 @@
 11. **A prior is relied on once it is reached.** (28 November 2026) The designer states that priors are constructed on the fixed depth that is chosen, and that a prior is added only once it has been certified within the depth scope in which it can be certified, so that an added prior is consequential to providing certainty that mitigates search. Once a prior is reached, its information can inform move decisions without exhaustive search depth, storage and time spent proving it again, while the fixed depth serves the search between certified priors. The search relies on the certification of that prior to resolve the rest, since the next search space is already bound and reachable within the fixed depth.
 12. **The bridge is built on Stockfish 19.** (28 November 2026) The designer states that version 19 works as the version to build the bridge on.
 13. **What the engine looks up and gets back.** (28 November 2026) The designer states that an entry in the priors is a certified board state with a d-depth metric that holds the d-depth and the condition. Priors exist relative to the current board state, and the nearby reachable ones inform the d-depth search. Priors are to be constructed so that they are reachable within the fixed depth, so the engine searches to that depth and sees what resolves with the existing priors. Otherwise it uses its native processes while it builds up a proof tree toward any reachable priors.
+14. **A goal loader, inside by default.** (29 November 2026) The designer states that a goal loader is the way forward, rather than editing and rebuilding by hand, since progressing priors requires chained changes of goals, and goals are already kept in their own files to be loaded. F and P are built into the engine and goals are loaded as C++ files, with the Python F and P code as the basis for the logic. He agreed that the same goal code can be loaded during progression and built in for play. Inside the evaluator is the default, batch collection included, for efficiency, which may help the balance of speed, storage and coverage, and because information inside the evaluator that affects the priors is not visible or measurable from outside. Work outside is not excluded: it is a departure from the default made for a reason, such as independent checking. A loaded goal has access to all of the engine's internals.
+15. **The costs accepted with this default.** (29 November 2026) The designer states that the default brings more work. A bug in a loaded goal can take the engine down, so more rests on goal logic being sound. Other engines need their own bridges and builds. Goal files are tied to a version of Stockfish and need porting between versions, a manageable and understood cost. Independent checking is not blocked: nothing restricts using the priors to check, and a counterexample to them can emerge as a game run against the priors within the evaluator with a new goal.
+16. **The programmable front reaches wherever the engine has access.** (29 November 2026) The designer states that the engine's internals are the places where the engine can call a goal if one is specified. The bridge can give the programmable front access wherever it can have access, and that front is variable: one goal file can specify reaching all of the surfaces at which the engine can query. He states that he cannot say in advance what passes when a crash happens, since that depends on the variable front and can itself be a consideration of the goal.
 
 ---
 
@@ -75,6 +78,31 @@ These are offered for correction. They decide nothing. Readings 1, 6, 7 and 8 we
    - Reachable means forced. One path to a prior is not enough: the winning side has to reach one against every reply.
    - Using a prior differs from adding one. The search can rely on existing entries to play. A new entry still needs certification that no reply was skipped.
    - Reachability within the fixed depth applies from one prior to the next. The total d through chaining can be longer.
+10. **What a change of goal takes in Stockfish 19, 29 November 2026.** Read from the source, not built or run. It has no place for a goal and no way to load new program logic while running. Goal logic inside the engine needs a rebuild to change unless a loader is added. Goal logic outside changes without one, but acts during a search only if the engine calls it. A priors file, and values made into settings, change without a rebuild. The F and P code loads a goal while running, which is lost inside the engine without a loader. Rebuild time and a loader's speed cost are unmeasured. One option, not chosen: a play build with its goal built in, and a separate progression build that can change goals.
+11. **Access and connection points, 29 November 2026.** Access is what a loaded goal can see and change once called. A connection point is a moment at which the engine calls it. Full access adds no moments, so optional points are built into the engine through the search and the game. A missing point takes one engine rebuild. The speed cost of unused points is not measured.
+12. **Surfaces for connection points, the current scope, 29 November 2026.** Put by the session and held, at the designer's direction, as an integrated specification, as a protective belt. It is the current scope and is acceptable to proceed from. It is variable, and is revised as understanding progresses or something else emerges, such as a new version of the engine. It is meant to be complete in the sense that matters to the program: the bridge supports applying the variable front to the surfaces that affect progression. It was checked against the source files of `sf_19` and the F and P code, judging each file by what it is for. The source was not read line by line, built or run.
+
+    | Surface | In the `sf_19` source | In the F and P code today |
+    |---|---|---|
+    | Loading goals and priors, and commands | `engine.cpp`, `uci.cpp`, `ucioption.cpp` | `load_goal`, for goals |
+    | Priors held, handed on and written out | new code | passed along unread |
+    | Producing a batch and deciding it is complete | new code (`benchmark.cpp` has a loop of searches) | `batch`, `done` |
+    | A game: where it starts, how it ends, what it adds to the batch | new code, with the rules in `position.cpp` | `start`, `unit`; ending a game is F's own |
+    | Which move is played | `search.cpp`, `thread.cpp` | `move`, the engine slot |
+    | P: from a batch to priors | new code | P's goal, the structure builder |
+    | Telling board states and segments apart | `position.cpp` | `fp/identify.py` |
+    | Draws by rule inside a search | `position.cpp`, `search.cpp` | none |
+    | The moves a search starts with | `thread.cpp` | none |
+    | Arriving at a board state, in the main search and at the end of a line | `search.cpp`, and the Syzygy lookup in `syzygy/` | none |
+    | Choosing, ordering and skipping moves | `movegen.cpp`, `movepick.cpp`, `search.cpp` | none |
+    | How deep and how long to search | `search.cpp`, `timeman.cpp` | the limit given to the engine slot |
+    | Evaluation and scores | `evaluate.cpp`, `nnue/`, `score.cpp`, `types.h` | none |
+    | Search memory | `tt.cpp`, `history.h` | none |
+
+    - Each surface is optional. Left unfilled by a goal, the engine behaves natively, as F does today with a hook that a goal does not give.
+    - F and P hand on the batch and the priors without reading them, as the code does now, so the engine fixes no format for them.
+    - The remaining files are supporting machinery in which no decision for a goal was identified. A loaded goal still has access to them (statement 14).
+    - A goal that collects information during a search has to handle the engine searching with several threads.
 
 ---
 
@@ -82,20 +110,29 @@ These are offered for correction. They decide nothing. Readings 1, 6, 7 and 8 we
 
 Listed by the session. None of these is decided.
 
-- Which pieces go inside the source and which stay outside.
-- How goals are taken in so that the goal front stays programmable.
 - How certainty is held inside the depth window (reading 2).
 - How a draw is certified. An unresolved draw resorts to the native engine's evaluation (goals general file, statement 25).
 - How the d of the prior that was left is carried, so that the next one entered has a smaller d (goals general file, statement 22).
 - How move history and the move count rules are handled at a lookup. The search applies the 50-move rule, while the start selection document removes it and the 75-move rule.
 - Whether the two sides of self-play share the search's memory.
+- How entries on the two sides of an irreversible change are compared, since their d values measure different things. Held for the process of applying the bridge.
+
+**Where the work stands, 29 November 2026.** Written by the session. The order follows the designer: the goal loader is resolved before the process of applying the priors.
+
+- Done so far: statements 1 to 16, and readings of the source, with the current scope of surfaces in reading 12. No bridge has been built, no code has been changed, and nothing of Stockfish 19 has been run by the session.
+- Next: a code plan for the loader, from the surfaces of reading 12, for the designer to review. It needs his operating system.
+- Before any code is handed over: remind the designer to build the unchanged release and check that `bench` gives 2497913 (onboarding protocol, §9).
+- Held for later: applying the priors, certainty inside the fixed depth, and certifying draws.
+- Not yet in the code: no stored goal adds any entry to the priors, so test entries have to be made some way before a lookup can be tried on a win.
+- Not needed yet: the number for the fixed depth, which has not been chosen, and the goal definitions, which come after the bridge (statement 2). The code's own default limits are not choices of the designer.
+- Unchecked: the figure in the designer's example in goals general statement 25 has not been checked by the session against a full table.
 
 ---
 
 ## 4. Held elsewhere
 
 - Construction file, item 99: the bridge, which itself fixes nothing.
-- Goals general file: statement 16 (an engine's integration of priors is an integrated specification), 17 (the bridge as the preferred choice), 18 (the search between anchoring points, where whether a prior ends the search is the goal's decision), 19 (the cost of using priors), 20 (every prior as an opportunity cost), 21 (fixed depth, coverage spread across the boundary), 22 (direction from a smaller d), 23 (a prior points only within its own boundary), 24 (each side's priors record its forced wins, and both sides use both), 25 (draws are left unresolved unless certified as draws).
+- Goals general file: statement 16 (an engine's integration of priors is an integrated specification), 17 (the bridge as the preferred choice), 18 (the search between anchoring points, where whether a prior ends the search is the goal's decision), 19 (the cost of using priors), 20 (every prior as an opportunity cost), 21 (fixed depth, coverage spread across the boundary), 22 (direction from a smaller d), 23 (a prior points only within its own boundary), 24 (each side's priors record its forced wins, and both sides use both), 25 (draws are left unresolved unless certified as draws), 26 (using priors and progressing them have different costs and tolerances).
 - Goal work file, statement 28: feeding the priors back into the evaluator through a bridge.
 - Empirical record, §2 item 3: the engine slot in the code as it stood on 28 November 2026.
 
@@ -103,4 +140,4 @@ Listed by the session. None of these is decided.
 
 ## 5. Provenance
 
-The statements of §1 are the designer's, of 28 November 2026. The readings of §2 and the list of §3 are the session's. The file was begun at the designer's direction on the same day.
+The statements of §1 are the designer's, of 28 and 29 November 2026. The readings of §2 and the list of §3 are the session's. The file was begun at the designer's direction on the same day.

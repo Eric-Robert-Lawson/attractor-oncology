@@ -18,6 +18,7 @@
 10. **The source as it stands is the base, and its gaps are to be examined for modification.** (28 November 2026) The designer states that the session's assessment of the F and P code against the Stockfish source is likely correct and is the basis of the source as it stands, to work from. He still wants to examine whether the engine itself can be modified to resolve the gaps.
 11. **A prior is relied on once it is reached.** (28 November 2026) The designer states that priors are constructed on the fixed depth that is chosen, and that a prior is added only once it has been certified within the depth scope in which it can be certified, so that an added prior is consequential to providing certainty that mitigates search. Once a prior is reached, its information can inform move decisions without exhaustive search depth, storage and time spent proving it again, while the fixed depth serves the search between certified priors. The search relies on the certification of that prior to resolve the rest, since the next search space is already bound and reachable within the fixed depth.
 12. **The bridge is built on Stockfish 19.** (28 November 2026) The designer states that version 19 works as the version to build the bridge on.
+13. **What the engine looks up and gets back.** (28 November 2026) The designer states that an entry in the priors is a certified board state with a d-depth metric that holds the d-depth and the condition. Priors exist relative to the current board state, and the nearby reachable ones inform the d-depth search. Priors are to be constructed so that they are reachable within the fixed depth, so the engine searches to that depth and sees what resolves with the existing priors. Otherwise it uses its native processes while it builds up a proof tree toward any reachable priors.
 
 ---
 
@@ -69,6 +70,11 @@ These are offered for correction. They decide nothing. Readings 1, 6, 7 and 8 we
    - The engine being a self-contained object, a second object may give each side its own memory. This was not tried, and the Syzygy tables are shared between objects.
    - The source already eases some skipping when it is deep and sees a very large advantage, a working example for easing it inside a window.
    - No way to load new code into the running program was found, so a new kind of goal means rebuilding unless the bridge adds one.
+9. **Points to keep straight as the bridge is built, 28 November 2026.** Put by the session, and confirmed by the designer on the same day as true to his understanding.
+   - The tablebase setting is an example, not a slot. It only reads Syzygy tables. The priors need their own setting and lookup, modeled on it, and also placed in the extra stretch at the end of each line (reading 7).
+   - Reachable means forced. One path to a prior is not enough: the winning side has to reach one against every reply.
+   - Using a prior differs from adding one. The search can rely on existing entries to play. A new entry still needs certification that no reply was skipped.
+   - Reachability within the fixed depth applies from one prior to the next. The total d through chaining can be longer.
 
 ---
 
@@ -77,7 +83,6 @@ These are offered for correction. They decide nothing. Readings 1, 6, 7 and 8 we
 Listed by the session. None of these is decided.
 
 - Which pieces go inside the source and which stay outside.
-- What the engine asks of the priors during a search, and which answers the bridge can act on.
 - How goals are taken in so that the goal front stays programmable.
 - How certainty is held inside the depth window (reading 2).
 - How a draw is certified. An unresolved draw resorts to the native engine's evaluation (goals general file, statement 25).

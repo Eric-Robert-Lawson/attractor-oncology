@@ -122,10 +122,11 @@ Listed by the session. None of these is decided.
 | Stage | Change | Check | State |
 |---|---|---|---|
 | 0 | none, the unchanged release | `bench` 2497913 | done 29 November, designer's MacBook Air: 2497913, 1869695 nodes/second, one run |
-| 1 | `GoalFile` setting, goal outline, loader, empty goal | 2497913 | next |
-| 2 | calls at the search surfaces (reading 12), counting goal | 2497913, and the count shows calls | |
+| 1 | `GoalFile` setting, goal outline, loader, empty goal | 2497913 | done 29 November: goal loaded on the MacBook Air, 2497913, 1825959 nodes/second, one run |
+| 2 | calls at the search surfaces (reading 12), counting goal | 2497913, and the count shows calls | next |
 | 3 | F, P and the loop in C++ | games play and a batch comes out | |
 
+- Code so far: `stage1.patch` against `sf_19`, held by the designer. A goal that cannot be loaded stops the engine, and a goal file changed after loading is refused under the same name. The goal outline has only the loading point until stage 2.
 - Choices: private parts of the engine are opened to goals. The progression build is made without whole-program optimization, and a play build with the goal built in comes later. Goals are switched while running by loading a new file, and old ones are not unloaded. Search memory is cleared on a switch unless the goal says otherwise. A goal built for a different engine build is refused.
 - Held for later: applying the priors, certainty inside the fixed depth, certifying draws. No goal yet adds entries to the priors. No number for the fixed depth is chosen, and the code's default limits are not choices of the designer.
 - Unchecked: the figure in the designer's example in goals general statement 25.

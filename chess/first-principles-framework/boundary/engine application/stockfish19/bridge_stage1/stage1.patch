@@ -1,0 +1,307 @@
+diff --git a/src/Makefile b/src/Makefile
+index e5c94df..9b3a75a 100644
+--- a/src/Makefile
++++ b/src/Makefile
+@@ -81,7 +81,7 @@ SRCS = attacks.cpp benchmark.cpp bitboard.cpp evaluate.cpp main.cpp \
+ 	search.cpp thread.cpp timeman.cpp tt.cpp uci.cpp ucioption.cpp tune.cpp syzygy/tbprobe.cpp \
+ 	nnue/nnue_accumulator.cpp nnue/nnue_misc.cpp nnue/network.cpp \
+ 	nnue/features/half_ka_v2_hm.cpp nnue/features/full_threats.cpp nnue/features/pp_3wide.cpp \
+-	engine.cpp score.cpp memory.cpp
++	engine.cpp score.cpp memory.cpp goal_loader.cpp
+ 
+ OTHER_SRCS = universal/entry_x86.cpp universal/entry_arm64.cpp universal/entry_riscv64.cpp universal/nnue_embed.cpp
+ 
+@@ -91,7 +91,8 @@ HEADERS = attacks.h benchmark.h bitboard.h evaluate.h misc.h movegen.h movepick.
+ 		nnue/layers/clipped_relu.h nnue/layers/sqr_clipped_relu.h nnue/nnue_accumulator.h \
+ 		nnue/nnue_architecture.h nnue/nnue_common.h nnue/nnue_feature_transformer.h nnue/simd.h \
+ 		nnue/nnz_helper.h position.h search.h syzygy/tbprobe.h thread.h thread_native.h timeman.h \
+-		tt.h tune.h types.h uci.h ucioption.h perft.h nnue/network.h engine.h score.h numa.h memory.h shm.h shm_unix.h
++		tt.h tune.h types.h uci.h ucioption.h perft.h nnue/network.h engine.h score.h numa.h memory.h shm.h shm_unix.h \
++		goal.h goal_loader.h
+ 
+ OBJS = $(notdir $(SRCS:.cpp=.o))
+ 
+@@ -940,6 +941,7 @@ endif
+ ### 3.9 Link Time Optimization
+ ### This is a mix of compile and link time options because the lto link phase
+ ### needs access to the optimization flags.
++ifneq ($(goals),yes)
+ ifeq ($(optimize),yes)
+ ifeq ($(debug),no)
+ 	ifeq ($(arch),wasm32)
+@@ -985,6 +987,24 @@ ifeq ($(debug),no)
+ 	endif
+ endif
+ endif
++endif
++
++### 3.9.1 Goal loading
++### goals=yes makes the progression build: it can load goal files. Whole-program
++### optimization is left off (above) and the engine's names are exported, so that
++### a goal file can reach them. Not supported on Windows.
++ifeq ($(goals),yes)
++	GOAL_STAMP_FILES = $(sort $(wildcard *.h nnue/*.h nnue/*/*.h syzygy/*.h))
++	GOAL_BUILD_STAMP := $(ARCH)-$(shell { cat $(GOAL_STAMP_FILES); $(CXX) --version; } | cksum | cut -d' ' -f1)
++	CXXFLAGS += -DGOAL_LOADER -DGOAL_BUILD_STAMP=\"$(GOAL_BUILD_STAMP)\"
++	ifeq ($(TARGET_KERNEL),Darwin)
++		LDFLAGS += -Wl,-export_dynamic
++		GOAL_LINKFLAGS = -bundle -bundle_loader $(EXE)
++	else
++		LDFLAGS += -rdynamic -ldl
++		GOAL_LINKFLAGS = -shared -fPIC
++	endif
++endif
+ 
+ ### 3.10 Android 5 can only run position independent executables. Note that this
+ ### breaks Android 4.0 and earlier.
+@@ -1534,3 +1554,19 @@ $(UNIVERSAL_EXE): $(UNIVERSAL_ENTRY_OBJ) $(NNUE_EMBED_OBJ) $(ARCH_OBJS)
+ 	@echo "Universal binary built: $@"
+ 
+ endif  # UNIVERSAL_BUILD
++
++### ==========================================================================
++### Section 6. Goal files
++### ==========================================================================
++# Compile one goal file on its own, after the engine was built with goals=yes:
++#   make goal GOAL=goals/empty_goal.cpp goals=yes
++
++.PHONY: goal
++goal:
++	@test "$(goals)" = "yes" || { echo "Add goals=yes"; exit 1; }
++	@test -n "$(GOAL)" || { echo "Add GOAL=goals/<name>.cpp"; exit 1; }
++	@test -x $(EXE) || { echo "Build the engine with goals=yes first"; exit 1; }
++	$(CXX) $(CXXFLAGS) -I. $(GOAL_LINKFLAGS) -o $(GOAL:.cpp=.so) $(GOAL)
++
++# The loader carries the build stamp, so any header change must recompile it
++goal_loader.o: $(wildcard *.h nnue/*.h nnue/*/*.h syzygy/*.h)
+diff --git a/src/engine.cpp b/src/engine.cpp
+index 3179efa..38e5855 100644
+--- a/src/engine.cpp
++++ b/src/engine.cpp
+@@ -31,6 +31,7 @@
+ #include <vector>
+ 
+ #include "evaluate.h"
++#include "goal_loader.h"
+ #include "misc.h"
+ #include "nnue/network.h"
+ #include "nnue/nnue_common.h"
+@@ -120,6 +121,13 @@ Engine::Engine(std::optional<std::filesystem::path> path) :
+ 
+     options.add("UCI_ShowWDL", Option(false));
+ 
++#ifdef GOAL_LOADER
++    options.add(  //
++      "GoalFile", Option("", [this](const Option& o) {
++          return std::optional<std::string>(GoalLoader::load(std::string(o), *this));
++      }));
++#endif
++
+     options.add(  //
+       "SyzygyPath", Option("", [](const Option& o) {
+           Tablebases::init(o);
+diff --git a/src/goal.h b/src/goal.h
+new file mode 100644
+index 0000000..4b985cc
+--- /dev/null
++++ b/src/goal.h
+@@ -0,0 +1,44 @@
++// The goal outline: what a goal file gives to the engine.
++//
++// A goal file is C++ compiled on its own into a loadable file, which the GoalFile
++// setting names. It includes this header, fills in a Goal and exports it with
++// STOCKFISH_GOAL. Every connection point is optional: a null pointer leaves the
++// engine native. A goal file may include any engine header.
++//
++// Stage 1: the only point is `loaded`. The points at the search surfaces are added
++// together with the calls that use them.
++
++#ifndef GOAL_H_INCLUDED
++#define GOAL_H_INCLUDED
++
++// Set by the Makefile from the engine's headers, the architecture and the compiler.
++#ifndef GOAL_BUILD_STAMP
++    #define GOAL_BUILD_STAMP "unstamped"
++#endif
++
++namespace Stockfish {
++
++class Engine;
++
++struct Goal {
++    // Called each time the engine takes up this goal. The whole engine is handed over.
++    void (*loaded)(Engine& engine) = nullptr;
++
++    // The search memory is cleared when the engine switches to this goal,
++    // unless this is true.
++    bool keepSearchMemory = false;
++};
++
++}  // namespace Stockfish
++
++#define STOCKFISH_GOAL(goal) \
++    extern "C" const char*            stockfish_goal_stamp(); \
++    extern "C" const Stockfish::Goal* stockfish_goal(); \
++    extern "C" __attribute__((visibility("default"))) const char* stockfish_goal_stamp() { \
++        return GOAL_BUILD_STAMP; \
++    } \
++    extern "C" __attribute__((visibility("default"))) const Stockfish::Goal* stockfish_goal() { \
++        return &(goal); \
++    }
++
++#endif  // #ifndef GOAL_H_INCLUDED
+diff --git a/src/goal_loader.cpp b/src/goal_loader.cpp
+new file mode 100644
+index 0000000..74cb4ef
+--- /dev/null
++++ b/src/goal_loader.cpp
+@@ -0,0 +1,88 @@
++// Loads goal files into a running engine. Empty unless built with goals=yes.
++
++#include "goal_loader.h"
++
++#ifdef GOAL_LOADER
++
++    #include <cstdlib>
++    #include <dlfcn.h>
++    #include <filesystem>
++    #include <iostream>
++    #include <map>
++    #include <system_error>
++
++    #include "engine.h"
++    #include "misc.h"
++
++namespace Stockfish::GoalLoader {
++
++namespace {
++
++const Goal* active = nullptr;
++
++// Files taken up so far, with the time each was written. They are never closed.
++std::map<std::string, std::filesystem::file_time_type> opened;
++
++[[noreturn]] void refuse(const std::string& why) {
++    sync_cout << "info string CRITICAL ERROR: GoalFile: " << why << sync_endl;
++    std::exit(EXIT_FAILURE);
++}
++
++}  // namespace
++
++const Goal* current() { return active; }
++
++std::string load(const std::string& path, Engine& engine) {
++
++    namespace fs = std::filesystem;
++
++    const Goal* next = nullptr;
++
++    if (!path.empty())
++    {
++        std::error_code ec;
++        const fs::path  file = fs::canonical(path_from_utf8(path), ec);
++        if (ec)
++            refuse("cannot find " + path);
++
++        const auto written = fs::last_write_time(file, ec);
++        if (ec)
++            refuse("cannot read " + path);
++
++        const std::string full  = file.string();
++        const auto        known = opened.find(full);
++
++        // The system would hand back the old goal for a file name it already holds
++        if (known != opened.end() && known->second != written)
++            refuse(path
++                   + " changed after it was loaded. Restart the engine or use a new file name");
++
++        void* handle = dlopen(full.c_str(), RTLD_NOW | RTLD_LOCAL);
++        if (!handle)
++            refuse(dlerror());
++
++        auto stamp = reinterpret_cast<const char* (*) ()>(dlsym(handle, "stockfish_goal_stamp"));
++        auto goal  = reinterpret_cast<const Goal* (*) ()>(dlsym(handle, "stockfish_goal"));
++        if (!stamp || !goal)
++            refuse(path + " is not a goal file");
++        if (std::string(stamp()) != GOAL_BUILD_STAMP)
++            refuse(path + " was built for a different engine build. Build the goal again");
++
++        opened[full] = written;
++        next         = goal();
++    }
++
++    active = next;
++
++    if (!next || !next->keepSearchMemory)
++        engine.search_clear();
++
++    if (next && next->loaded)
++        next->loaded(engine);
++
++    return next ? "GoalFile: " + path + " in use" : std::string("GoalFile: native, no goal");
++}
++
++}  // namespace Stockfish::GoalLoader
++
++#endif  // #ifdef GOAL_LOADER
+diff --git a/src/goal_loader.h b/src/goal_loader.h
+new file mode 100644
+index 0000000..799046d
+--- /dev/null
++++ b/src/goal_loader.h
+@@ -0,0 +1,26 @@
++// Loads goal files into a running engine. Present only in a build made with goals=yes.
++
++#ifndef GOAL_LOADER_H_INCLUDED
++#define GOAL_LOADER_H_INCLUDED
++
++#include <string>
++
++#include "goal.h"
++
++#ifdef GOAL_LOADER
++
++namespace Stockfish::GoalLoader {
++
++// Takes up the goal in the file, or goes back to native for an empty path, and
++// returns a line to print. A goal that cannot be taken up stops the engine, so that
++// nothing is ever produced under a goal other than the one asked for.
++std::string load(const std::string& path, Engine& engine);
++
++// The goal in use, or nullptr for native.
++const Goal* current();
++
++}  // namespace Stockfish::GoalLoader
++
++#endif  // #ifdef GOAL_LOADER
++
++#endif  // #ifndef GOAL_LOADER_H_INCLUDED
+diff --git a/src/goals/empty_goal.cpp b/src/goals/empty_goal.cpp
+new file mode 100644
+index 0000000..0931480
+--- /dev/null
++++ b/src/goals/empty_goal.cpp
+@@ -0,0 +1,23 @@
++// The empty goal: changes nothing in the engine. When it is taken up it prints the
++// engine's current board state, which shows that a goal file can reach the engine.
++
++#include <iostream>
++
++#include "engine.h"
++#include "goal.h"
++#include "misc.h"
++
++using namespace Stockfish;
++
++namespace {
++
++void loaded(Engine& engine) {
++    sync_cout << "info string empty goal reached the engine, board state: " << engine.fen()
++              << sync_endl;
++}
++
++const Goal goal{&loaded, false};
++
++}  // namespace
++
++STOCKFISH_GOAL(goal)

@@ -1,5 +1,7 @@
 # F and P: Exact Check Goal
 
+**Missing statements: 13 to 27. This copy is not complete, and the gap in the numbering is real.** The copy of this file available when work resumed on 27 November 2026 held only statements 1 to 12. The latest version, from an earlier session, was not carried over, and the designer stated on 28 November 2026 that the missing statements are unrecoverable. Statements from 28 on were added afterwards. References elsewhere to statements 13 to 27 of this file point to text that is not here. Do not renumber, and do not rebuild the missing statements from summaries or memory. A short description of part of what they covered is in `onboarding_protocol.md`, which is a description and not the statements.
+
 **Status.** A working record, 23 to 24 November 2026, of the designer's statements on the approach to the exact check goal and the structure it works within. It is modular: it takes `boundary_board_states_f_p_construction.md` as its base, changes no other file, and can be deleted without affecting them. It adds no primitive, does not touch the hard core (`boundary_board_states.md` §14 items 7 to 11), and belongs to the protective belt. It is stated in general terms. All statements are the designer's, kept close to his words and offered for his correction. No readings are held. Nothing has been run. Statements are integrated by topic: a later statement replaces the part of an earlier one that it changes. `boundary_board_states_f_p_goals_general.md` holds what applies to goals in general.
 
 ---

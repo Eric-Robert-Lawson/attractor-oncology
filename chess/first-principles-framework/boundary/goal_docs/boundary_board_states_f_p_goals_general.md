@@ -1,5 +1,7 @@
 # F and P: Goals in General
 
+**Missing statements: 4, 5, 6, 8, 9, 10, 11 and 12. This copy is not complete, and the gap in the numbering is real.** The copy of this file available when work resumed on 27 November 2026 held only statements 1 to 3. The latest version, from an earlier session, was not carried over, and the designer stated on 28 November 2026 that the missing statements are unrecoverable. Statement 7 here was restored from the construction file, item 91. Statements from 13 on were added afterwards. Do not renumber, and do not rebuild the missing statements from summaries or memory. A short description of what each covered is in `onboarding_protocol.md`, which is a description and not the statement.
+
 **Status.** A working record, 23 to 28 November 2026, of the designer's statements on goals in general: the goals of F and the goal of P, apart from the exact check, which is in `boundary_board_states_f_p_exact_check_goal.md`. It is modular: it takes `boundary_board_states_f_p_construction.md` as its base, changes no other file, and can be deleted without affecting them. It adds no primitive, does not touch the hard core (`boundary_board_states.md` §14 items 7 to 11), and belongs to the protective belt. It is stated in general terms. All statements are the designer's, kept close to his words and offered for his correction. No readings are held. Nothing has been run. Statements are integrated by topic: a later statement replaces the part of an earlier one that it changes.
 
 ---

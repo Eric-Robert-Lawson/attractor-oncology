@@ -117,15 +117,18 @@ Listed by the session. None of these is decided.
 - Whether the two sides of self-play share the search's memory.
 - How entries on the two sides of an irreversible change are compared, since their d values measure different things. Held for the process of applying the bridge.
 
-**Where the work stands, 29 November 2026.** Written by the session. The order follows the designer: the goal loader is resolved before the process of applying the priors.
+**Build plan and where it stands, 29 November 2026.** Approved by the designer. This block is overwritten as the work moves, and not added to.
 
-- Done so far: statements 1 to 16, and readings of the source, with the current scope of surfaces in reading 12. No bridge has been built, no code has been changed, and nothing of Stockfish 19 has been run by the session.
-- Next: a code plan for the loader, from the surfaces of reading 12, for the designer to review. It needs his operating system.
-- Before any code is handed over: remind the designer to build the unchanged release and check that `bench` gives 2497913 (onboarding protocol, §9).
-- Held for later: applying the priors, certainty inside the fixed depth, and certifying draws.
-- Not yet in the code: no stored goal adds any entry to the priors, so test entries have to be made some way before a lookup can be tried on a win.
-- Not needed yet: the number for the fixed depth, which has not been chosen, and the goal definitions, which come after the bridge (statement 2). The code's own default limits are not choices of the designer.
-- Unchecked: the figure in the designer's example in goals general statement 25 has not been checked by the session against a full table.
+| Stage | Change | Check | State |
+|---|---|---|---|
+| 0 | none, the unchanged release | `bench` 2497913 | done 29 November, designer's MacBook Air: 2497913, 1869695 nodes/second, one run |
+| 1 | `GoalFile` setting, goal outline, loader, empty goal | 2497913 | next |
+| 2 | calls at the search surfaces (reading 12), counting goal | 2497913, and the count shows calls | |
+| 3 | F, P and the loop in C++ | games play and a batch comes out | |
+
+- Choices: private parts of the engine are opened to goals. The progression build is made without whole-program optimization, and a play build with the goal built in comes later. Goals are switched while running by loading a new file, and old ones are not unloaded. Search memory is cleared on a switch unless the goal says otherwise. A goal built for a different engine build is refused.
+- Held for later: applying the priors, certainty inside the fixed depth, certifying draws. No goal yet adds entries to the priors. No number for the fixed depth is chosen, and the code's default limits are not choices of the designer.
+- Unchecked: the figure in the designer's example in goals general statement 25.
 
 ---
 

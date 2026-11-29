@@ -120,18 +120,18 @@ These are integrated specification changes in a cumulative protective belt. They
 
 ## 9. Stockfish: what a session can do, and how changes are handed over
 
-As of 28 November 2026. This describes one session's environment and can change. Check it again before relying on it.
+As of 29 November 2026. This describes one session's environment and can change. Check it again before relying on it.
 
 **The bridge is built on Stockfish 19** (bridge file, statement 12). The source is at `https://github.com/official-stockfish/Stockfish`, tag `sf_19` (commit `edb0d9d`), and cloning it worked. A session can read and change it.
 
-**Version 19 could not be built or run in the session.** It needs its evaluation network file, `nn-1a298aa575a0.nnue` (about 98 MB), which is separate from the source. The session's network filter refused `tests.stockfishchess.org`, the direct download from GitHub was refused, and the public networks repository gives only a large file pointer. What removes this: the designer allows `tests.stockfishchess.org` in his claude.ai network settings (Settings, Capabilities; an admin on a Team or Enterprise plan), or attaches the file, or builds and runs on his own machine. The designer's machine can build and run version 19, and the build downloads the network itself.
+**Version 19 compiles in the session with `EXTRACXXFLAGS=-DNNUE_EMBEDDING_OFF`, but cannot be run there with its real network.** A temporary stand-in network, never put in a patch, shows only whether two builds search alike. Version 19 needs its evaluation network file, `nn-1a298aa575a0.nnue` (about 98 MB), which is separate from the source. The session's network filter refused `tests.stockfishchess.org`, the direct download from GitHub was refused, and the public networks repository gives only a large file pointer. What removes this: the designer allows `tests.stockfishchess.org` in his claude.ai network settings (Settings, Capabilities; an admin on a Team or Enterprise plan), or attaches the file, or builds and runs on his own machine. The designer's machine can build and run version 19, and the build downloads the network itself.
 
 **Version 16 can be built and run in the session.** The packaged engine (`/usr/games/stockfish`, installed if absent) writes its network with `export_net`; the file for `sf_16` is `nn-5af11540bbfe.nnue`, and its checksum matched its name. With it in `src`, `make build ARCH=x86-64-avx2` built the unchanged source, and `bench` gave 2593605 twice, the release's own figure. The release figure for version 19 is 2497913 and has not been reproduced by a session. The designer reproduced it on his MacBook Air on 29 November 2026 (bridge file, the build plan at the end of §3).
 
 **How a change to version 19 is handed over.**
 1. The designer specifies the change and agrees it before any code is written.
 2. The session changes the `sf_19` source and sends the changed files and a patch against the unchanged release.
-3. The code is said to be unrun. Compile errors may be catchable in the session up to the point where the network is needed; behavior is not.
+3. The session says what it compiled and tested, and how. Behaviour with the real network is untested until the designer runs it.
 4. The designer builds and runs it, first the unchanged release, then the change, and sends back the output or errors.
 
 A change written for version 16 does not carry over to 19 as it is, since the source is organized differently, and a test on 16 does not show how 19 behaves.

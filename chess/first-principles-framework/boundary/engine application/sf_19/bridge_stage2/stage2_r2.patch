@@ -1,0 +1,2083 @@
+diff --git a/src/Makefile b/src/Makefile
+index e5c94df..e379e44 100644
+--- a/src/Makefile
++++ b/src/Makefile
+@@ -81,7 +81,7 @@ SRCS = attacks.cpp benchmark.cpp bitboard.cpp evaluate.cpp main.cpp \
+ 	search.cpp thread.cpp timeman.cpp tt.cpp uci.cpp ucioption.cpp tune.cpp syzygy/tbprobe.cpp \
+ 	nnue/nnue_accumulator.cpp nnue/nnue_misc.cpp nnue/network.cpp \
+ 	nnue/features/half_ka_v2_hm.cpp nnue/features/full_threats.cpp nnue/features/pp_3wide.cpp \
+-	engine.cpp score.cpp memory.cpp
++	engine.cpp score.cpp memory.cpp goal_loader.cpp
+ 
+ OTHER_SRCS = universal/entry_x86.cpp universal/entry_arm64.cpp universal/entry_riscv64.cpp universal/nnue_embed.cpp
+ 
+@@ -91,7 +91,8 @@ HEADERS = attacks.h benchmark.h bitboard.h evaluate.h misc.h movegen.h movepick.
+ 		nnue/layers/clipped_relu.h nnue/layers/sqr_clipped_relu.h nnue/nnue_accumulator.h \
+ 		nnue/nnue_architecture.h nnue/nnue_common.h nnue/nnue_feature_transformer.h nnue/simd.h \
+ 		nnue/nnz_helper.h position.h search.h syzygy/tbprobe.h thread.h thread_native.h timeman.h \
+-		tt.h tune.h types.h uci.h ucioption.h perft.h nnue/network.h engine.h score.h numa.h memory.h shm.h shm_unix.h
++		tt.h tune.h types.h uci.h ucioption.h perft.h nnue/network.h engine.h score.h numa.h memory.h shm.h shm_unix.h \
++		goal.h goal_loader.h goal_calls.h access.h
+ 
+ OBJS = $(notdir $(SRCS:.cpp=.o))
+ 
+@@ -940,6 +941,7 @@ endif
+ ### 3.9 Link Time Optimization
+ ### This is a mix of compile and link time options because the lto link phase
+ ### needs access to the optimization flags.
++ifneq ($(goals),yes)
+ ifeq ($(optimize),yes)
+ ifeq ($(debug),no)
+ 	ifeq ($(arch),wasm32)
+@@ -985,6 +987,24 @@ ifeq ($(debug),no)
+ 	endif
+ endif
+ endif
++endif
++
++### 3.9.1 Goal loading
++### goals=yes makes the progression build: it can load goal files. Whole-program
++### optimization is left off (above) and the engine's names are exported, so that
++### a goal file can reach them. Not supported on Windows.
++ifeq ($(goals),yes)
++	GOAL_STAMP_FILES = $(sort $(wildcard *.h nnue/*.h nnue/*/*.h syzygy/*.h))
++	GOAL_BUILD_STAMP := $(ARCH)-$(shell { cat $(GOAL_STAMP_FILES); $(CXX) --version; } | cksum | cut -d' ' -f1)
++	CXXFLAGS += -DGOAL_LOADER -DGOAL_BUILD_STAMP=\"$(GOAL_BUILD_STAMP)\"
++	ifeq ($(TARGET_KERNEL),Darwin)
++		LDFLAGS += -Wl,-export_dynamic
++		GOAL_LINKFLAGS = -bundle -bundle_loader $(EXE)
++	else
++		LDFLAGS += -rdynamic -ldl
++		GOAL_LINKFLAGS = -shared -fPIC
++	endif
++endif
+ 
+ ### 3.10 Android 5 can only run position independent executables. Note that this
+ ### breaks Android 4.0 and earlier.
+@@ -1534,3 +1554,19 @@ $(UNIVERSAL_EXE): $(UNIVERSAL_ENTRY_OBJ) $(NNUE_EMBED_OBJ) $(ARCH_OBJS)
+ 	@echo "Universal binary built: $@"
+ 
+ endif  # UNIVERSAL_BUILD
++
++### ==========================================================================
++### Section 6. Goal files
++### ==========================================================================
++# Compile one goal file on its own, after the engine was built with goals=yes:
++#   make goal GOAL=goals/empty_goal.cpp goals=yes
++
++.PHONY: goal
++goal:
++	@test "$(goals)" = "yes" || { echo "Add goals=yes"; exit 1; }
++	@test -n "$(GOAL)" || { echo "Add GOAL=goals/<name>.cpp"; exit 1; }
++	@test -x $(EXE) || { echo "Build the engine with goals=yes first"; exit 1; }
++	$(CXX) $(CXXFLAGS) -I. $(GOAL_LINKFLAGS) -o $(GOAL:.cpp=.so) $(GOAL)
++
++# The loader carries the build stamp, so any header change must recompile it
++goal_loader.o: $(wildcard *.h nnue/*.h nnue/*/*.h syzygy/*.h)
+diff --git a/src/access.h b/src/access.h
+new file mode 100644
+index 0000000..cdc7efe
+--- /dev/null
++++ b/src/access.h
+@@ -0,0 +1,15 @@
++// A goals=yes build opens the engine's private parts to goal files. In every other
++// build these are exactly the usual keywords.
++
++#ifndef ACCESS_H_INCLUDED
++#define ACCESS_H_INCLUDED
++
++#ifdef GOAL_LOADER
++    #define ENGINE_PRIVATE public
++    #define ENGINE_PROTECTED public
++#else
++    #define ENGINE_PRIVATE private
++    #define ENGINE_PROTECTED protected
++#endif
++
++#endif  // #ifndef ACCESS_H_INCLUDED
+diff --git a/src/engine.cpp b/src/engine.cpp
+index 3179efa..8bd8ff1 100644
+--- a/src/engine.cpp
++++ b/src/engine.cpp
+@@ -31,6 +31,7 @@
+ #include <vector>
+ 
+ #include "evaluate.h"
++#include "goal_loader.h"
+ #include "misc.h"
+ #include "nnue/network.h"
+ #include "nnue/nnue_common.h"
+@@ -120,6 +121,13 @@ Engine::Engine(std::optional<std::filesystem::path> path) :
+ 
+     options.add("UCI_ShowWDL", Option(false));
+ 
++#ifdef GOAL_LOADER
++    options.add(  //
++      "GoalFile", Option("", [this](const Option& o) {
++          return std::optional<std::string>(GoalLoader::load(std::string(o), *this));
++      }));
++#endif
++
+     options.add(  //
+       "SyzygyPath", Option("", [](const Option& o) {
+           Tablebases::init(o);
+@@ -158,6 +166,13 @@ void Engine::go(Search::LimitsType& limits) {
+ }
+ void Engine::stop() { threads.stop = true; }
+ 
++#ifdef GOAL_LOADER
++Engine::~Engine() {
++    wait_for_search_finished();
++    GoalLoader::unload(*this);
++}
++#endif
++
+ void Engine::search_clear() {
+     wait_for_search_finished();
+ 
+diff --git a/src/engine.h b/src/engine.h
+index c4c0578..8625ee7 100644
+--- a/src/engine.h
++++ b/src/engine.h
+@@ -19,6 +19,7 @@
+ #ifndef ENGINE_H_INCLUDED
+ #define ENGINE_H_INCLUDED
+ 
++#include "access.h"
+ #include <functional>
+ #include <filesystem>
+ #include <map>
+@@ -62,7 +63,11 @@ class Engine {
+     Engine& operator=(const Engine&) = delete;
+     Engine& operator=(Engine&&)      = delete;
+ 
++#ifdef GOAL_LOADER
++    ~Engine();  // also lets go of the goal
++#else
+     ~Engine() { wait_for_search_finished(); }
++#endif
+ 
+     std::variant<u64, PositionSetError> perft(const std::string& fen, Depth depth, bool isChess960);
+ 
+@@ -117,7 +122,7 @@ class Engine {
+     std::string                          thread_allocation_information_as_string() const;
+     std::string                          thread_binding_information_as_string() const;
+ 
+-   private:
++   ENGINE_PRIVATE:
+     const std::filesystem::path binaryDirectory;
+ 
+     NumaReplicationContext numaContext;
+diff --git a/src/goal.h b/src/goal.h
+new file mode 100644
+index 0000000..18dbbc6
+--- /dev/null
++++ b/src/goal.h
+@@ -0,0 +1,159 @@
++// The goal outline: what a goal file gives to the engine.
++//
++// A goal file is C++ compiled on its own into a loadable file, which the GoalFile
++// setting names. It includes this header, fills in a Goal and exports it with
++// STOCKFISH_GOAL. Every point is optional: a null pointer leaves the engine native.
++// A goal file may include any engine header, and the private parts are open to it.
++//
++// Things a goal has to know:
++//  - The engine may call the points from several threads at once.
++//  - The same board state is reached and asked about many times in one search.
++//  - One goal serves both sides. pos.side_to_move() is whose move it is at a board
++//    state, and worker.rootPos.side_to_move() is whose search it is.
++//  - After the engine "passes" a turn to prune (null move), the board states below
++//    cannot arise in play. Disallow NullMove, or ignore what is seen there.
++//  - At the end of a line the engine makes only captures and replies to check.
++//    firstMoves can add others; disallow MovePruning or they are skipped. Moves
++//    added there are followed in turn, so the goal has to limit how far.
++//  - ProbCut picks its own captures without asking firstMoves or keepMove. A goal
++//    that leaves moves out has to disallow ProbCut as well.
++//  - Disallowing StandPat stops the early return only. The evaluation still serves
++//    as the least value at the end of a line.
++//  - isDraw covers the draw checks. The 50-move rule also acts in the reuse of the
++//    search memory and in the evaluation, which have no point here.
++//  - Functions local to a .cpp file cannot be reached. Reaching one, or adding a
++//    point, takes an engine rebuild.
++
++#ifndef GOAL_H_INCLUDED
++#define GOAL_H_INCLUDED
++
++#include "position.h"
++#include "search.h"
++#include "types.h"
++
++// Set by the Makefile from the engine's headers, the architecture and the compiler.
++#ifndef GOAL_BUILD_STAMP
++    #define GOAL_BUILD_STAMP "unstamped"
++#endif
++
++namespace Stockfish {
++
++class Engine;
++
++// Things the engine does to save work, each of which a goal may forbid.
++enum class Shortcut {
++    MemoryCutoff,        // returning a result kept in the search memory
++    UpcomingRepetition,  // assuming a draw because a repetition can be reached
++    Razoring,
++    Futility,
++    NullMove,
++    ProbCut,
++    MovePruning,  // leaving moves unsearched, in the main search and at the end of a line
++    Reduction,    // searching less deeply than usual
++    Extension,    // searching more deeply than usual
++    StandPat      // ending a line on the evaluation without trying a move
++};
++
++struct Goal {
++    // The engine takes up this goal, or lets go of it (a switch, or quitting).
++    void (*loaded)(Engine& engine)   = nullptr;
++    void (*unloaded)(Engine& engine) = nullptr;
++
++    // The search memory is cleared when the engine switches to this goal,
++    // unless this is true.
++    bool keepSearchMemory = false;
++
++    // A search is about to start. The goal may change the moves it starts with and
++    // the limits on depth, time and board states. Leaving no moves makes the engine
++    // report that there are none.
++    void (*searchStarts)(Position& root, Search::RootMoves& moves, Search::LimitsType& limits) =
++      nullptr;
++
++    // A board state is reached. Return true with `result` set, strictly between
++    // -VALUE_INFINITE and VALUE_INFINITE, to end the line here. depth <= 0 means the
++    // end of a line. Not asked at the root.
++    bool (*arrive)(Search::Worker& worker,
++                   Position&       pos,
++                   Search::Stack*  ss,
++                   Value           alpha,
++                   Value           beta,
++                   Depth           depth,
++                   Value&          result) = nullptr;
++
++    // A board state is done with and `result` is about to be handed back. The goal
++    // may change it, keeping it strictly between -VALUE_INFINITE and VALUE_INFINITE.
++    // alpha, beta and depth are those it was reached with. Not asked at the root or
++    // in a singular search. Also:
++    //  - Asked for results where arrive was not (draws by rule among them), and
++    //    then parts of ss may not be filled in.
++    //  - The search memory already holds the engine's own result.
++    //  - After the search is told to stop, results are not real: check
++    //    worker.threads.stop.
++    //  - (ss - 1)->currentMove is the move that led here. The best move from here is
++    //    not handed over: follow the results of the board states below.
++    void (*finished)(Search::Worker& worker,
++                     Position&       pos,
++                     Search::Stack*  ss,
++                     Value           alpha,
++                     Value           beta,
++                     Depth           depth,
++                     Value&          result) = nullptr;
++
++    // Whether this board state is a draw by rule. `native` is the engine's answer.
++    bool (*isDraw)(Search::Worker& worker, const Position& pos, int ply, bool native) = nullptr;
++
++    // Return false to forbid a shortcut here.
++    bool (*allow)(Search::Worker&      worker,
++                  const Position&      pos,
++                  const Search::Stack* ss,
++                  Shortcut             shortcut) = nullptr;
++
++    // Moves to try first, in order. Write at most MAX_MOVES and return how many.
++    // The engine's own moves follow, without these.
++    int (*firstMoves)(Search::Worker&      worker,
++                      const Position&      pos,
++                      const Search::Stack* ss,
++                      Move*                moves) = nullptr;
++
++    // Return false to leave a move unsearched. Not asked at the root. Where a goal
++    // leaves every move unsearched, the board state takes the evaluation, or a draw
++    // value in check, and that result is not kept in the search memory.
++    bool (*keepMove)(Search::Worker&      worker,
++                     const Position&      pos,
++                     const Search::Stack* ss,
++                     Move                 move) = nullptr;
++
++    // How deep to follow a move. `child` is the board state after it. `depth` is
++    // what the engine would start from. Its reductions and repeat searches still
++    // change it unless Reduction is disallowed.
++    Depth (*childDepth)(Search::Worker&      worker,
++                        const Position&      child,
++                        const Search::Stack* ss,
++                        Move                 move,
++                        Depth                depth) = nullptr;
++
++    // The evaluation, before the engine's own corrections.
++    Value (*evaluate)(Search::Worker& worker, const Position& pos, Value native) = nullptr;
++
++    // Return true to stop the search. Asked from time to time, not at every state,
++    // and not while pondering.
++    bool (*stop)(Search::Worker& worker) = nullptr;
++
++    // The move to play. `best` is the thread whose result the engine chose. The
++    // move returned must be legal.
++    Move (*choose)(Search::Worker& best, Move native) = nullptr;
++};
++
++}  // namespace Stockfish
++
++#define STOCKFISH_GOAL(goal) \
++    extern "C" const char*            stockfish_goal_stamp(); \
++    extern "C" const Stockfish::Goal* stockfish_goal(); \
++    extern "C" __attribute__((visibility("default"))) const char* stockfish_goal_stamp() { \
++        return GOAL_BUILD_STAMP; \
++    } \
++    extern "C" __attribute__((visibility("default"))) const Stockfish::Goal* stockfish_goal() { \
++        return &(goal); \
++    }
++
++#endif  // #ifndef GOAL_H_INCLUDED
+diff --git a/src/goal_calls.h b/src/goal_calls.h
+new file mode 100644
+index 0000000..848f0f7
+--- /dev/null
++++ b/src/goal_calls.h
+@@ -0,0 +1,181 @@
++// The places where the engine asks the goal. In a build without goals=yes each of
++// these is only the engine's own answer.
++
++#ifndef GOAL_CALLS_H_INCLUDED
++#define GOAL_CALLS_H_INCLUDED
++
++#include <algorithm>
++
++#include "goal.h"
++#include "movepick.h"
++
++#ifdef GOAL_LOADER
++    #include "goal_loader.h"
++#endif
++
++namespace Stockfish::GoalCall {
++
++#ifdef GOAL_LOADER
++// The function the goal in use gives for a point, or nullptr
++template<typename F>
++inline F point(F Goal::*member) {
++    const Goal* goal = GoalLoader::current();
++    return goal ? goal->*member : nullptr;
++}
++#endif
++
++inline void search_starts([[maybe_unused]] Position&           root,
++                          [[maybe_unused]] Search::RootMoves&  moves,
++                          [[maybe_unused]] Search::LimitsType& limits) {
++#ifdef GOAL_LOADER
++    if (auto f = point(&Goal::searchStarts))
++        f(root, moves, limits);
++#endif
++}
++
++inline bool arrive([[maybe_unused]] Search::Worker& worker,
++                   [[maybe_unused]] Position&       pos,
++                   [[maybe_unused]] Search::Stack*  ss,
++                   [[maybe_unused]] Value           alpha,
++                   [[maybe_unused]] Value           beta,
++                   [[maybe_unused]] Depth           depth,
++                   [[maybe_unused]] Value&          result) {
++#ifdef GOAL_LOADER
++    if (auto f = point(&Goal::arrive))
++        return f(worker, pos, ss, alpha, beta, depth, result);
++#endif
++    return false;
++}
++
++inline void finished([[maybe_unused]] Search::Worker& worker,
++                     [[maybe_unused]] Position&       pos,
++                     [[maybe_unused]] Search::Stack*  ss,
++                     [[maybe_unused]] Value           alpha,
++                     [[maybe_unused]] Value           beta,
++                     [[maybe_unused]] Depth           depth,
++                     [[maybe_unused]] Value&          result) {
++#ifdef GOAL_LOADER
++    if (auto f = point(&Goal::finished))
++        f(worker, pos, ss, alpha, beta, depth, result);
++#endif
++}
++
++inline bool
++is_draw([[maybe_unused]] Search::Worker& worker, const Position& pos, int ply) {
++    const bool native = pos.is_draw(ply);
++#ifdef GOAL_LOADER
++    if (auto f = point(&Goal::isDraw))
++        return f(worker, pos, ply, native);
++#endif
++    return native;
++}
++
++inline bool allow([[maybe_unused]] Search::Worker&      worker,
++                  [[maybe_unused]] const Position&      pos,
++                  [[maybe_unused]] const Search::Stack* ss,
++                  [[maybe_unused]] Shortcut             shortcut) {
++#ifdef GOAL_LOADER
++    if (auto f = point(&Goal::allow))
++        return f(worker, pos, ss, shortcut);
++#endif
++    return true;
++}
++
++inline bool keep_move([[maybe_unused]] Search::Worker&      worker,
++                      [[maybe_unused]] const Position&      pos,
++                      [[maybe_unused]] const Search::Stack* ss,
++                      [[maybe_unused]] Move                 move) {
++#ifdef GOAL_LOADER
++    if (auto f = point(&Goal::keepMove))
++        return f(worker, pos, ss, move);
++#endif
++    return true;
++}
++
++inline Depth child_depth([[maybe_unused]] Search::Worker&      worker,
++                         [[maybe_unused]] const Position&      child,
++                         [[maybe_unused]] const Search::Stack* ss,
++                         [[maybe_unused]] Move                 move,
++                         Depth                                 depth) {
++#ifdef GOAL_LOADER
++    if (auto f = point(&Goal::childDepth))
++        return f(worker, child, ss, move, depth);
++#endif
++    return depth;
++}
++
++inline Value evaluate([[maybe_unused]] Search::Worker& worker,
++                      [[maybe_unused]] const Position& pos,
++                      Value                            native) {
++#ifdef GOAL_LOADER
++    if (auto f = point(&Goal::evaluate))
++        return f(worker, pos, native);
++#endif
++    return native;
++}
++
++inline bool stop([[maybe_unused]] Search::Worker& worker) {
++#ifdef GOAL_LOADER
++    if (auto f = point(&Goal::stop))
++        return f(worker);
++#endif
++    return false;
++}
++
++inline Move choose([[maybe_unused]] Search::Worker& best, Move native) {
++#ifdef GOAL_LOADER
++    if (auto f = point(&Goal::choose))
++        return f(best, native);
++#endif
++    return native;
++}
++
++// Hands out the moves the goal wants tried first, then the engine's own order
++// without them. With no such moves it is the engine's picker and nothing else.
++class MoveSource {
++   public:
++    MoveSource(MovePicker&                           picker,
++               [[maybe_unused]] Search::Worker&      worker,
++               [[maybe_unused]] const Position&      pos,
++               [[maybe_unused]] const Search::Stack* ss) :
++        mp(picker) {
++#ifdef GOAL_LOADER
++        if (auto f = point(&Goal::firstMoves))
++        {
++            Move      given[MAX_MOVES];
++            const int n = std::clamp(f(worker, pos, ss, given), 0, int(MAX_MOVES));
++            for (int i = 0; i < n; ++i)
++                if (given[i].is_ok() && pos.pseudo_legal(given[i]) && !holds(given[i]))
++                    first[count++] = given[i];
++        }
++#endif
++    }
++
++    Move next_move() {
++#ifdef GOAL_LOADER
++        if (handed < count)
++            return first[handed++];
++
++        Move move = mp.next_move();
++        while (move != Move::none() && holds(move))
++            move = mp.next_move();
++        return move;
++#else
++        return mp.next_move();
++#endif
++    }
++
++   private:
++    MovePicker& mp;
++
++#ifdef GOAL_LOADER
++    bool holds(Move move) const { return std::find(first, first + count, move) != first + count; }
++
++    Move first[MAX_MOVES];
++    int  count = 0, handed = 0;
++#endif
++};
++
++}  // namespace Stockfish::GoalCall
++
++#endif  // #ifndef GOAL_CALLS_H_INCLUDED
+diff --git a/src/goal_loader.cpp b/src/goal_loader.cpp
+new file mode 100644
+index 0000000..d080bad
+--- /dev/null
++++ b/src/goal_loader.cpp
+@@ -0,0 +1,96 @@
++// Loads goal files into a running engine. Empty unless built with goals=yes.
++
++#include "goal_loader.h"
++
++#ifdef GOAL_LOADER
++
++    #include <cstdlib>
++    #include <dlfcn.h>
++    #include <filesystem>
++    #include <iostream>
++    #include <map>
++    #include <system_error>
++
++    #include "engine.h"
++    #include "misc.h"
++
++namespace Stockfish::GoalLoader {
++
++const Goal* active = nullptr;
++
++namespace {
++
++// Files taken up so far, with the time each was written. They are never closed.
++std::map<std::string, std::filesystem::file_time_type> opened;
++
++// The goal in use is let go first, so that it can save what it holds
++[[noreturn]] void refuse(Engine& engine, const std::string& why) {
++    unload(engine);
++    sync_cout << "info string CRITICAL ERROR: GoalFile: " << why << sync_endl;
++    std::exit(EXIT_FAILURE);
++}
++
++}  // namespace
++
++void unload(Engine& engine) {
++    const Goal* old = active;
++    active          = nullptr;
++    if (old && old->unloaded)
++        old->unloaded(engine);
++}
++
++std::string load(const std::string& path, Engine& engine) {
++
++    namespace fs = std::filesystem;
++
++    const Goal* next = nullptr;
++
++    if (!path.empty())
++    {
++        std::error_code ec;
++        const fs::path  file = fs::canonical(path_from_utf8(path), ec);
++        if (ec)
++            refuse(engine, "cannot find " + path);
++
++        const auto written = fs::last_write_time(file, ec);
++        if (ec)
++            refuse(engine, "cannot read " + path);
++
++        const std::string full  = file.string();
++        const auto        known = opened.find(full);
++
++        // The system would hand back the old goal for a file name it already holds
++        if (known != opened.end() && known->second != written)
++            refuse(engine, path
++                   + " changed after it was loaded. Restart the engine or use a new file name");
++
++        void* handle = dlopen(full.c_str(), RTLD_NOW | RTLD_LOCAL);
++        if (!handle)
++            refuse(engine, dlerror());
++
++        auto stamp = reinterpret_cast<const char* (*) ()>(dlsym(handle, "stockfish_goal_stamp"));
++        auto goal  = reinterpret_cast<const Goal* (*) ()>(dlsym(handle, "stockfish_goal"));
++        if (!stamp || !goal)
++            refuse(engine, path + " is not a goal file");
++        if (std::string(stamp()) != GOAL_BUILD_STAMP)
++            refuse(engine, path + " was built for a different engine build. Build the goal again");
++
++        opened[full] = written;
++        next         = goal();
++    }
++
++    unload(engine);
++    active = next;
++
++    if (!next || !next->keepSearchMemory)
++        engine.search_clear();
++
++    if (next && next->loaded)
++        next->loaded(engine);
++
++    return next ? "GoalFile: " + path + " in use" : std::string("GoalFile: native, no goal");
++}
++
++}  // namespace Stockfish::GoalLoader
++
++#endif  // #ifdef GOAL_LOADER
+diff --git a/src/goal_loader.h b/src/goal_loader.h
+new file mode 100644
+index 0000000..fc39744
+--- /dev/null
++++ b/src/goal_loader.h
+@@ -0,0 +1,30 @@
++// Loads goal files into a running engine. Present only in a build made with goals=yes.
++
++#ifndef GOAL_LOADER_H_INCLUDED
++#define GOAL_LOADER_H_INCLUDED
++
++#include <string>
++
++#include "goal.h"
++
++#ifdef GOAL_LOADER
++
++namespace Stockfish::GoalLoader {
++
++// Takes up the goal in the file, or goes back to native for an empty path, and
++// returns a line to print. A goal that cannot be taken up stops the engine, so that
++// nothing is ever produced under a goal other than the one asked for.
++std::string load(const std::string& path, Engine& engine);
++
++// Lets go of the goal in use, if any, and leaves the engine native.
++void unload(Engine& engine);
++
++// The goal in use, or nullptr for native.
++extern const Goal* active;
++inline const Goal* current() { return active; }
++
++}  // namespace Stockfish::GoalLoader
++
++#endif  // #ifdef GOAL_LOADER
++
++#endif  // #ifndef GOAL_LOADER_H_INCLUDED
+diff --git a/src/goals/counting_goal.cpp b/src/goals/counting_goal.cpp
+new file mode 100644
+index 0000000..ed68272
+--- /dev/null
++++ b/src/goals/counting_goal.cpp
+@@ -0,0 +1,115 @@
++// The counting goal: fills every point, changes nothing, and counts how often each
++// was asked. It prints the counts when the engine lets go of it.
++
++#include <atomic>
++#include <cstdint>
++#include <iostream>
++
++#include "engine.h"
++#include "goal.h"
++#include "misc.h"
++
++using namespace Stockfish;
++
++namespace {
++
++enum Point {
++    SearchStarts, BoardStates, EndOfLine, DrawChecks, Shortcuts, FirstMoves,
++    MovesKept, Depths, Evaluations, StopChecks, Choices, Finished, PointCount
++};
++
++const char* const Names[PointCount] = {
++  "searches started",     "board states reached", "end of line reached", "draw checks",
++  "shortcuts asked",      "first moves asked",    "moves asked",         "depths asked",
++  "evaluations",          "stop checks",          "moves chosen",
++  "results handed back"};
++
++std::atomic<std::uint64_t> counts[PointCount];
++
++void add(Point p) { counts[p].fetch_add(1, std::memory_order_relaxed); }
++
++void loaded(Engine&) {
++    for (auto& c : counts)
++        c = 0;
++}
++
++void unloaded(Engine&) {
++    for (int i = 0; i < PointCount; ++i)
++        sync_cout << "info string counting goal: " << Names[i] << " " << counts[i].load()
++                  << sync_endl;
++}
++
++void searchStarts(Position&, Search::RootMoves&, Search::LimitsType&) { add(SearchStarts); }
++
++bool arrive(Search::Worker&, Position&, Search::Stack*, Value, Value, Depth depth, Value&) {
++    add(depth > 0 ? BoardStates : EndOfLine);
++    return false;
++}
++
++void finished(Search::Worker&, Position&, Search::Stack*, Value, Value, Depth, Value&) {
++    add(Finished);
++}
++
++bool isDraw(Search::Worker&, const Position&, int, bool native) {
++    add(DrawChecks);
++    return native;
++}
++
++bool allow(Search::Worker&, const Position&, const Search::Stack*, Shortcut) {
++    add(Shortcuts);
++    return true;
++}
++
++int firstMoves(Search::Worker&, const Position&, const Search::Stack*, Move*) {
++    add(FirstMoves);
++    return 0;
++}
++
++bool keepMove(Search::Worker&, const Position&, const Search::Stack*, Move) {
++    add(MovesKept);
++    return true;
++}
++
++Depth childDepth(Search::Worker&, const Position&, const Search::Stack*, Move, Depth depth) {
++    add(Depths);
++    return depth;
++}
++
++Value evaluate(Search::Worker&, const Position&, Value native) {
++    add(Evaluations);
++    return native;
++}
++
++bool stop(Search::Worker&) {
++    add(StopChecks);
++    return false;
++}
++
++Move choose(Search::Worker&, Move native) {
++    add(Choices);
++    return native;
++}
++
++Goal make() {
++    Goal goal;
++    goal.loaded       = loaded;
++    goal.unloaded     = unloaded;
++    goal.searchStarts = searchStarts;
++    goal.arrive       = arrive;
++    goal.finished     = finished;
++    goal.isDraw       = isDraw;
++    goal.allow        = allow;
++    goal.firstMoves   = firstMoves;
++    goal.keepMove     = keepMove;
++    goal.childDepth   = childDepth;
++    goal.evaluate     = evaluate;
++    goal.stop         = stop;
++    goal.choose       = choose;
++    return goal;
++}
++
++const Goal goal = make();
++
++}  // namespace
++
++STOCKFISH_GOAL(goal)
+diff --git a/src/goals/empty_goal.cpp b/src/goals/empty_goal.cpp
+new file mode 100644
+index 0000000..34ef447
+--- /dev/null
++++ b/src/goals/empty_goal.cpp
+@@ -0,0 +1,29 @@
++// The empty goal: changes nothing in the engine. When it is taken up it prints the
++// engine's current board state, which shows that a goal file can reach the engine.
++
++#include <iostream>
++
++#include "engine.h"
++#include "goal.h"
++#include "misc.h"
++
++using namespace Stockfish;
++
++namespace {
++
++void loaded(Engine& engine) {
++    sync_cout << "info string empty goal reached the engine, board state: " << engine.fen()
++              << sync_endl;
++}
++
++Goal make() {
++    Goal goal;
++    goal.loaded = loaded;
++    return goal;
++}
++
++const Goal goal = make();
++
++}  // namespace
++
++STOCKFISH_GOAL(goal)
+diff --git a/src/history.h b/src/history.h
+index 53883dd..0bab220 100644
+--- a/src/history.h
++++ b/src/history.h
+@@ -19,6 +19,7 @@
+ #ifndef HISTORY_H_INCLUDED
+ #define HISTORY_H_INCLUDED
+ 
++#include "access.h"
+ #include <algorithm>
+ #include <array>
+ #include <atomic>
+@@ -59,7 +60,7 @@ struct StatsEntry {
+                     && D <= std::numeric_limits<int>::max() / D,
+                   "D can lead to overflows");
+ 
+-   private:
++   ENGINE_PRIVATE:
+     std::conditional_t<Shared, RelaxedAtomic<T>, T> entry;
+ 
+    public:
+@@ -116,7 +117,7 @@ struct DynStats {
+         return data.get()[index];
+     }
+ 
+-   private:
++   ENGINE_PRIVATE:
+     usize             size;
+     LargePagePtr<T[]> data;
+ };
+@@ -252,7 +253,7 @@ struct SharedHistories {
+     PawnHistory                            pawnHistory;
+ 
+ 
+-   private:
++   ENGINE_PRIVATE:
+     usize sizeMinus1, pawnHistSizeMinus1;
+ };
+ 
+diff --git a/src/misc.h b/src/misc.h
+index 9a557c8..878958b 100644
+--- a/src/misc.h
++++ b/src/misc.h
+@@ -19,6 +19,7 @@
+ #ifndef MISC_H_INCLUDED
+ #define MISC_H_INCLUDED
+ 
++#include "access.h"
+ #include <algorithm>
+ #include <array>
+ #include <atomic>
+@@ -226,7 +227,7 @@ class ValueList {
+         return result;
+     }
+ 
+-   private:
++   ENGINE_PRIVATE:
+     T     values_[MaxSize];
+     usize size_ = 0;
+ };
+@@ -257,6 +258,7 @@ constexpr bool is_strictly_assignable_v =
+ // The template parameters (Size and Sizes) encode the dimensions of the array.
+ template<typename T, usize Size, usize... Sizes>
+ class MultiArray {
++   ENGINE_PRIVATE:
+     using ChildType = typename Detail::MultiArrayHelper<T, Size, Sizes...>::ChildType;
+     using ArrayType = std::array<ChildType, Size>;
+     ArrayType data_;
+@@ -335,6 +337,7 @@ class MultiArray {
+ // accesses otherwise.
+ template<typename T>
+ class RelaxedAtomic {
++   ENGINE_PRIVATE:
+     static constexpr bool UseAtomic =
+ #ifdef USE_SLOPPY_ATOMICS
+       !std::atomic<T>::is_always_lock_free || sizeof(T) > sizeof(usize);
+@@ -421,7 +424,7 @@ class RelaxedAtomic {
+             inner = val;
+     }
+ 
+-   private:
++   ENGINE_PRIVATE:
+     std::conditional_t<UseAtomic, std::atomic<T>, T> inner;
+ };
+ 
+@@ -441,6 +444,7 @@ class RelaxedAtomic {
+ //   <http://vigna.di.unimi.it/ftp/papers/xorshift.pdf>
+ 
+ class PRNG {
++   ENGINE_PRIVATE:
+ 
+     u64 s;
+ 
+@@ -527,7 +531,7 @@ struct CommandLine {
+     int    argc;
+     char** argv;
+ 
+-   private:
++   ENGINE_PRIVATE:
+ #ifdef _WIN32
+     std::vector<std::string> argv_storage;
+     std::vector<char*>       argv_utf8;
+diff --git a/src/movegen.h b/src/movegen.h
+index ee79ea2..dc9437a 100644
+--- a/src/movegen.h
++++ b/src/movegen.h
+@@ -19,6 +19,7 @@
+ #ifndef MOVEGEN_H_INCLUDED
+ #define MOVEGEN_H_INCLUDED
+ 
++#include "access.h"
+ #include <algorithm>  // IWYU pragma: keep
+ 
+ #include "misc.h"
+@@ -64,7 +65,7 @@ struct MoveList {
+     usize       size() const { return last - moveList; }
+     bool        contains(Move move) const { return std::find(begin(), end(), move) != end(); }
+ 
+-   private:
++   ENGINE_PRIVATE:
+     Move moveList[MAX_MOVES], *last;
+ };
+ 
+diff --git a/src/movepick.h b/src/movepick.h
+index 34c9fb3..1151683 100644
+--- a/src/movepick.h
++++ b/src/movepick.h
+@@ -19,6 +19,7 @@
+ #ifndef MOVEPICK_H_INCLUDED
+ #define MOVEPICK_H_INCLUDED
+ 
++#include "access.h"
+ #include "history.h"
+ #include "movegen.h"
+ #include "types.h"
+@@ -51,7 +52,7 @@ class MovePicker {
+     Move next_move();
+     void skip_quiet_moves();
+ 
+-   private:
++   ENGINE_PRIVATE:
+     template<typename Pred>
+     Move select(Pred);
+     template<GenType T>
+diff --git a/src/nnue/features/half_ka_v2_hm.h b/src/nnue/features/half_ka_v2_hm.h
+index a9b5d95..f91ad03 100644
+--- a/src/nnue/features/half_ka_v2_hm.h
++++ b/src/nnue/features/half_ka_v2_hm.h
+@@ -21,6 +21,7 @@
+ #ifndef NNUE_FEATURES_HALF_KA_V2_HM_H_INCLUDED
+ #define NNUE_FEATURES_HALF_KA_V2_HM_H_INCLUDED
+ 
++#include "../../access.h"
+ #include "../../misc.h"
+ #include "../../types.h"
+ #include "../nnue_common.h"
+@@ -30,6 +31,7 @@ namespace Stockfish::Eval::NNUE::Features {
+ // Feature HalfKAv2_hm: Combination of the position of own king and the
+ // position of pieces. Position mirrored such that king is always on e..h files.
+ class HalfKAv2_hm {
++   ENGINE_PRIVATE:
+ 
+     // Unique number for each piece type on each square
+     enum {
+diff --git a/src/nnue/layers/affine_transform.h b/src/nnue/layers/affine_transform.h
+index c8a1c01..fea01dc 100644
+--- a/src/nnue/layers/affine_transform.h
++++ b/src/nnue/layers/affine_transform.h
+@@ -21,6 +21,7 @@
+ #ifndef NNUE_LAYERS_AFFINE_TRANSFORM_H_INCLUDED
+ #define NNUE_LAYERS_AFFINE_TRANSFORM_H_INCLUDED
+ 
++#include "../../access.h"
+ #include <cstdint>
+ #include <iostream>
+ 
+@@ -413,7 +414,7 @@ class AffineTransform {
+ #endif
+     }
+ 
+-   private:
++   ENGINE_PRIVATE:
+     using BiasType   = OutputType;
+     using WeightType = i8;
+ 
+diff --git a/src/nnue/layers/affine_transform_sparse_input.h b/src/nnue/layers/affine_transform_sparse_input.h
+index 6b44700..9edcbbc 100644
+--- a/src/nnue/layers/affine_transform_sparse_input.h
++++ b/src/nnue/layers/affine_transform_sparse_input.h
+@@ -21,6 +21,7 @@
+ #ifndef NNUE_LAYERS_AFFINE_TRANSFORM_SPARSE_INPUT_H_INCLUDED
+ #define NNUE_LAYERS_AFFINE_TRANSFORM_SPARSE_INPUT_H_INCLUDED
+ 
++#include "../../access.h"
+ #include <algorithm>
+ #include <cstddef>
+ #include <cstdint>
+@@ -432,7 +433,7 @@ class AffineTransformSparseInput {
+ #endif
+     }
+ 
+-   private:
++   ENGINE_PRIVATE:
+     using BiasType   = OutputType;
+     using WeightType = i8;
+ 
+diff --git a/src/nnue/network.h b/src/nnue/network.h
+index 4bcae52..04e23c0 100644
+--- a/src/nnue/network.h
++++ b/src/nnue/network.h
+@@ -19,6 +19,7 @@
+ #ifndef NETWORK_H_INCLUDED
+ #define NETWORK_H_INCLUDED
+ 
++#include "../access.h"
+ #include <functional>
+ #include <iostream>
+ #include <memory>
+@@ -81,7 +82,7 @@ class Network {
+     void load_external(const std::filesystem::path&, const std::filesystem::path&, EvalFile&);
+     void load_internal(EvalFile&);
+ 
+-   private:
++   ENGINE_PRIVATE:
+     void initialize();
+ 
+     bool                       save(std::ostream&, const std::string&) const;
+diff --git a/src/nnue/nnue_accumulator.h b/src/nnue/nnue_accumulator.h
+index e32decc..a799968 100644
+--- a/src/nnue/nnue_accumulator.h
++++ b/src/nnue/nnue_accumulator.h
+@@ -21,6 +21,7 @@
+ #ifndef NNUE_ACCUMULATOR_H_INCLUDED
+ #define NNUE_ACCUMULATOR_H_INCLUDED
+ 
++#include "../access.h"
+ #include <array>
+ #include <cstddef>
+ #include <cstring>
+@@ -106,7 +107,7 @@ class AccumulatorStack {
+                   // Silence spurious warning on GCC 10
+                   [[maybe_unused]] AccumulatorCaches& cache) noexcept;
+ 
+-   private:
++   ENGINE_PRIVATE:
+     [[nodiscard]] AccumulatorState& mut_latest() noexcept;
+ 
+     void evaluate_side(Color                     perspective,
+diff --git a/src/nnue/nnue_feature_transformer.h b/src/nnue/nnue_feature_transformer.h
+index 53f66d9..75ce763 100644
+--- a/src/nnue/nnue_feature_transformer.h
++++ b/src/nnue/nnue_feature_transformer.h
+@@ -21,6 +21,7 @@
+ #ifndef NNUE_FEATURE_TRANSFORMER_H_INCLUDED
+ #define NNUE_FEATURE_TRANSFORMER_H_INCLUDED
+ 
++#include "../access.h"
+ #include <algorithm>
+ #include <cstdint>
+ #include <cstring>
+@@ -78,6 +79,7 @@ void permute(std::array<T, N>& data, const std::array<usize, OrderSize>& order)
+ 
+ // Input feature converter
+ class FeatureTransformer {
++   ENGINE_PRIVATE:
+     // Number of output dimensions for one side
+     static constexpr IndexType HalfDimensions = L1;
+ 
+@@ -243,7 +245,7 @@ class FeatureTransformer {
+         return psqt;
+     }
+ 
+-   private:
++   ENGINE_PRIVATE:
+     static void transform_perspective(const std::array<i16, HalfDimensions>&      accumulation,
+                                       OutputType*                                 output,
+                                       IndexType                                   perspective,
+diff --git a/src/nnue/simd.h b/src/nnue/simd.h
+index 048ab93..5343b45 100644
+--- a/src/nnue/simd.h
++++ b/src/nnue/simd.h
+@@ -46,6 +46,7 @@
+ 
+ #endif
+ 
++#include "../access.h"
+ #include "../types.h"
+ #include "nnue_common.h"
+ 
+@@ -476,6 +477,7 @@ dotprod_m128_add_dpbusd_epi32(int32x4_t& acc, int8x16_t a, int8x16_t b) {
+ // Compute optimal SIMD register count for feature transformer accumulation.
+ template<IndexType TransformedFeatureWidth, IndexType HalfDimensions, IndexType PSQTBuckets>
+ class SIMDTiling {
++   ENGINE_PRIVATE:
+ #ifdef VECTOR
+         // We use __m* types as template arguments, which causes GCC to emit warnings
+         // about losing some attribute information. This is irrelevant to us as we
+diff --git a/src/numa.h b/src/numa.h
+index 53aac36..9c8bd46 100644
+--- a/src/numa.h
++++ b/src/numa.h
+@@ -19,6 +19,7 @@
+ #ifndef NUMA_H_INCLUDED
+ #define NUMA_H_INCLUDED
+ 
++#include "access.h"
+ #include <algorithm>
+ #include <atomic>
+ #include <cstdint>
+@@ -489,7 +490,7 @@ class NumaReplicatedAccessToken {
+ 
+     NumaIndex get_numa_index() const { return n; }
+ 
+-   private:
++   ENGINE_PRIVATE:
+     NumaIndex n;
+ };
+ 
+@@ -974,7 +975,7 @@ class NumaConfig {
+     std::vector<std::set<CpuIndex>> nodes;
+     std::map<CpuIndex, NumaIndex>   nodeByCpu;
+ 
+-   private:
++   ENGINE_PRIVATE:
+     CpuIndex highestCpuIndex;
+ 
+     bool customAffinity;
+@@ -1310,7 +1311,7 @@ class NumaReplicatedBase {
+ 
+     const NumaConfig& get_numa_config() const;
+ 
+-   private:
++   ENGINE_PRIVATE:
+     NumaReplicationContext* context;
+ };
+ 
+@@ -1376,7 +1377,7 @@ class NumaReplicated: public NumaReplicatedBase {
+         replicate_from(std::move(*source));
+     }
+ 
+-   private:
++   ENGINE_PRIVATE:
+     std::vector<std::unique_ptr<T>> instances;
+ 
+     void replicate_from(T&& source) {
+@@ -1463,7 +1464,7 @@ class LazyNumaReplicated: public NumaReplicatedBase {
+         prepare_replicate_from(std::move(*source));
+     }
+ 
+-   private:
++   ENGINE_PRIVATE:
+     mutable std::vector<std::unique_ptr<T>> instances;
+     mutable std::mutex                      mutex;
+ 
+@@ -1582,7 +1583,7 @@ class LazyNumaReplicatedSystemWide: public NumaReplicatedBase {
+         prepare_replicate_from(std::move(source));
+     }
+ 
+-   private:
++   ENGINE_PRIVATE:
+     mutable std::vector<SystemWideSharedConstant<T>> instances;
+     mutable std::mutex                               mutex;
+ 
+@@ -1685,7 +1686,7 @@ class NumaReplicationContext {
+ 
+     const NumaConfig& get_numa_config() const { return config; }
+ 
+-   private:
++   ENGINE_PRIVATE:
+     NumaConfig config;
+ 
+     // std::set uses std::less by default, which is required for pointer comparison
+diff --git a/src/position.h b/src/position.h
+index 04336b3..78a737d 100644
+--- a/src/position.h
++++ b/src/position.h
+@@ -19,6 +19,7 @@
+ #ifndef POSITION_H_INCLUDED
+ #define POSITION_H_INCLUDED
+ 
++#include "access.h"
+ #include <array>
+ #include <cassert>
+ #include <deque>
+@@ -189,7 +190,7 @@ class Position {
+     void remove_piece(Square s, DirtyThreats* const dts = nullptr);
+     void swap_piece(Square s, Piece pc, DirtyThreats* const dts = nullptr);
+ 
+-   private:
++   ENGINE_PRIVATE:
+     // Initialization helpers (used while setting up a position)
+     void set_castling_right(Color c, Square rfrom);
+     Key  compute_material_key() const;
+diff --git a/src/score.h b/src/score.h
+index cf89d3c..1edc085 100644
+--- a/src/score.h
++++ b/src/score.h
+@@ -19,6 +19,7 @@
+ #ifndef SCORE_H_INCLUDED
+ #define SCORE_H_INCLUDED
+ 
++#include "access.h"
+ #include <variant>
+ #include <utility>
+ 
+@@ -61,7 +62,7 @@ class Score {
+         return std::visit(std::forward<F>(f), score);
+     }
+ 
+-   private:
++   ENGINE_PRIVATE:
+     std::variant<Mate, Tablebase, InternalUnits> score;
+ };
+ 
+diff --git a/src/search.cpp b/src/search.cpp
+index b7e6329..700790e 100644
+--- a/src/search.cpp
++++ b/src/search.cpp
+@@ -35,6 +35,7 @@
+ 
+ #include "bitboard.h"
+ #include "evaluate.h"
++#include "goal_calls.h"
+ #include "history.h"
+ #include "misc.h"
+ #include "movegen.h"
+@@ -255,12 +256,21 @@ void Search::Worker::start_searching() {
+     if (!uciPvSent || bestThread != this)
+         main_manager()->output_pv(*bestThread, threads, tt, bestThread->rootDepth);
+ 
++    const Move native = bestThread->rootMoves[0].pv[0];
++    const Move played = GoalCall::choose(*bestThread, native);
++
++    if (played != native && !MoveList<LEGAL>(rootPos).contains(played))
++    {
++        sync_cout << "info string CRITICAL ERROR: the goal chose an illegal move" << sync_endl;
++        std::exit(EXIT_FAILURE);
++    }
++
+     // In rare cases, output_pv() may change the ponder move through syzygy_extend_pv()
+     std::string ponder;
+-    if (bestThread->rootMoves[0].pv.size() > 1)
++    if (played == native && bestThread->rootMoves[0].pv.size() > 1)
+         ponder = UCIEngine::move(bestThread->rootMoves[0].pv[1], rootPos.is_chess960());
+ 
+-    auto bestmove = UCIEngine::move(bestThread->rootMoves[0].pv[0], rootPos.is_chess960());
++    auto bestmove = UCIEngine::move(played, rootPos.is_chess960());
+     main_manager()->updates.onBestmove(bestmove, ponder);
+ }
+ 
+@@ -716,9 +726,23 @@ void Search::Worker::clear() {
+ }
+ 
+ 
+-// Main search function for both PV and non-PV nodes
++// The goal is told each result as it is handed back, wherever in the body it arose.
++// A line that goes straight to the quiescence search is told once, from there.
+ template<NodeType nodeType>
+ Value Search::Worker::search(
++  Position& pos, Stack* ss, Value alpha, Value beta, Depth depth, const bool cutNode) {
++
++    Value result = search_body<nodeType>(pos, ss, alpha, beta, depth, cutNode);
++
++    if (nodeType != Root && depth > 0 && !ss->excludedMove)
++        GoalCall::finished(*this, pos, ss, alpha, beta, depth, result);
++
++    return result;
++}
++
++// Main search function for both PV and non-PV nodes
++template<NodeType nodeType>
++Value Search::Worker::search_body(
+   Position& pos, Stack* ss, Value alpha, Value beta, Depth depth, const bool cutNode) {
+ 
+     constexpr bool PvNode   = nodeType != NonPV;
+@@ -734,7 +758,8 @@ Value Search::Worker::search(
+     depth = std::min(depth, MAX_PLY - 1);
+ 
+     // Check if we have an upcoming move that draws by repetition
+-    if (!rootNode && alpha < VALUE_DRAW && pos.upcoming_repetition(ss->ply))
++    if (!rootNode && alpha < VALUE_DRAW && pos.upcoming_repetition(ss->ply)
++        && GoalCall::allow(*this, pos, ss, Shortcut::UpcomingRepetition))
+     {
+         alpha = value_draw(nodes);
+         if (alpha >= beta)
+@@ -785,7 +810,8 @@ Value Search::Worker::search(
+     if (!rootNode)
+     {
+         // Step 2. Check for aborted search or immediate draw
+-        if (threads.stop.load(std::memory_order_relaxed) || pos.is_draw(ss->ply)
++        if (threads.stop.load(std::memory_order_relaxed)
++            || GoalCall::is_draw(*this, pos, ss->ply)
+             || ss->ply >= MAX_PLY)
+             return (ss->ply >= MAX_PLY && !ss->inCheck) ? evaluate(pos) : value_draw(nodes);
+ 
+@@ -809,6 +835,11 @@ Value Search::Worker::search(
+     ss->statScore       = 0;
+     (ss + 2)->cutoffCnt = 0;
+ 
++    // The goal may end the line here
++    if (!rootNode && !ss->excludedMove)
++        if (Value v; GoalCall::arrive(*this, pos, ss, alpha, beta, depth, v))
++            return v;
++
+     const auto correctionValue = correction_value(*this, pos, ss);
+ 
+     // Step 4. Transposition table lookup
+@@ -866,7 +897,8 @@ Value Search::Worker::search(
+     // Hindsight adjustment of reductions based on static evaluation difference
+     if (priorReduction >= 3 && !opponentWorsening)
+         depth++;
+-    if (priorReduction >= 2 && depth >= 2 && ss->staticEval + (ss - 1)->staticEval > 166)
++    if (priorReduction >= 2 && depth >= 2 && ss->staticEval + (ss - 1)->staticEval > 166
++        && GoalCall::allow(*this, pos, ss, Shortcut::Reduction))
+         depth--;
+ 
+     // Step 6. At non-PV nodes we check for an early TT cutoff. Note that we
+@@ -874,7 +906,8 @@ Value Search::Worker::search(
+     if (!PvNode && !excludedMove && ttData.depth > depth - (ttData.value <= beta)
+         && is_valid(ttData.value)
+         && (ttData.bound & (ttData.value >= beta ? BOUND_LOWER : BOUND_UPPER))
+-        && (cutNode == (ttData.value >= beta) || depth > 4))
++        && (cutNode == (ttData.value >= beta) || depth > 4)
++        && GoalCall::allow(*this, pos, ss, Shortcut::MemoryCutoff))
+     {
+         // If the ttMove is quiet, update move sorting heuristics on TT hit
+         if (ttData.move && ttData.value >= beta)
+@@ -988,7 +1021,7 @@ Value Search::Worker::search(
+ 
+     // Step 8. Razoring
+     // If eval is really low, skip search entirely and return the qsearch value
+-    if (!PvNode && eval < alpha - 482 * depth * depth)
++    if (!PvNode && eval < alpha - 482 * depth * depth && GoalCall::allow(*this, pos, ss, Shortcut::Razoring))
+         return qsearch<NonPV>(pos, ss, alpha, beta);
+ 
+     // Step 9. Futility pruning: child node
+@@ -1003,13 +1036,14 @@ Value Search::Worker::search(
+                              - (2789 * improving + 335 * opponentWorsening) * futilityMult / 1024
+                              + std::abs(correctionValue) / 198435;
+ 
+-        if (eval - futilityMargin >= beta)
++        if (eval - futilityMargin >= beta && GoalCall::allow(*this, pos, ss, Shortcut::Futility))
+             return (661 * beta + 363 * eval) / 1024;
+     }
+ 
+     // Step 10. Null move search with verification search
+     if (cutNode && ss->staticEval >= beta - 13 * depth - 47 * improving + 365 && !excludedMove
+-        && pos.non_pawn_material(us) && ss->ply >= nmpMinPly && beta >= -2000)
++        && pos.non_pawn_material(us) && ss->ply >= nmpMinPly && beta >= -2000
++        && GoalCall::allow(*this, pos, ss, Shortcut::NullMove))
+     {
+         assert((ss - 1)->currentMove != Move::null());
+ 
+@@ -1048,14 +1082,15 @@ Value Search::Worker::search(
+     // Step 11. Internal iterative reductions
+     // At sufficient depth, reduce depth for PV/Cut nodes without a TTMove.
+     // (*Scaler) Making IIR more aggressive scales poorly.
+-    if (!ss->followPV && !allNode && depth >= 6 && !ttData.move)
++    if (!ss->followPV && !allNode && depth >= 6 && !ttData.move && GoalCall::allow(*this, pos, ss, Shortcut::Reduction))
+         depth--;
+ 
+     // Step 12. ProbCut
+     // If we have a good enough capture (or queen promotion) and a reduced search
+     // returns a value much above beta, we can (almost) safely prune the previous move.
+     probCutBeta = beta + 241 - 64 * improving;
+-    if (depth >= 3 && !is_decisive(beta) && !(is_valid(ttData.value) && ttData.value < probCutBeta))
++    if (depth >= 3 && !is_decisive(beta) && !(is_valid(ttData.value) && ttData.value < probCutBeta)
++        && GoalCall::allow(*this, pos, ss, Shortcut::ProbCut))
+     {
+         assert(probCutBeta < VALUE_INFINITE && probCutBeta > beta);
+ 
+@@ -1100,7 +1135,8 @@ moves_loop:  // When in check, search starts here
+     // Step 13. A small ProbCut idea
+     probCutBeta = beta + 428;
+     if ((ttData.bound & BOUND_LOWER) && ttData.depth >= depth - 4 && ttData.value >= probCutBeta
+-        && !is_decisive(beta) && is_valid(ttData.value) && !is_decisive(ttData.value))
++        && !is_decisive(beta) && is_valid(ttData.value) && !is_decisive(ttData.value)
++        && GoalCall::allow(*this, pos, ss, Shortcut::ProbCut))
+         return probCutBeta;
+ 
+     const PieceToHistory* contHist[] = {
+@@ -1113,11 +1149,14 @@ moves_loop:  // When in check, search starts here
+ 
+     value = bestValue;
+ 
+-    int moveCount = 0;
++    int  moveCount   = 0;
++    bool goalSkipped = false;
++
++    GoalCall::MoveSource moves(mp, *this, pos, ss);
+ 
+     // Step 14. Loop through all pseudo-legal moves until no moves remain
+     // or a beta cutoff occurs.
+-    while ((move = mp.next_move()) != Move::none())
++    while ((move = moves.next_move()) != Move::none())
+     {
+         assert(move.is_ok());
+ 
+@@ -1134,6 +1173,12 @@ moves_loop:  // When in check, search starts here
+         if (rootNode && !std::count(rootMoves.begin() + pvIdx, rootMoves.begin() + pvLast, move))
+             continue;
+ 
++        if (!rootNode && !GoalCall::keep_move(*this, pos, ss, move))
++        {
++            goalSkipped = true;
++            continue;
++        }
++
+         ss->moveCount = ++moveCount;
+ 
+         if (rootNode && is_mainthread() && nodes > NODES_LIMIT_OUTPUT)
+@@ -1163,7 +1208,8 @@ moves_loop:  // When in check, search starts here
+ 
+         // Step 15. Pruning at shallow depths.
+         // Depth conditions are important for mate finding.
+-        if (!rootNode && pos.non_pawn_material(us) && !is_loss(bestValue))
++        if (!rootNode && pos.non_pawn_material(us) && !is_loss(bestValue)
++            && GoalCall::allow(*this, pos, ss, Shortcut::MovePruning))
+         {
+             // Skip quiet moves if movecount exceeds our threshold
+             if (moveCount >= (3 + depth * depth) / (2 - improving))
+@@ -1245,7 +1291,8 @@ moves_loop:  // When in check, search starts here
+         // and lower extension margins scale well.
+         if (!rootNode && move == ttData.move && !excludedMove && depth >= 6 + ss->ttPv
+             && is_valid(ttData.value) && !is_decisive(ttData.value) && (ttData.bound & BOUND_LOWER)
+-            && ttData.depth >= depth - 3 && !is_shuffling(move, ss, pos) && !seekMate)
++            && ttData.depth >= depth - 3 && !is_shuffling(move, ss, pos) && !seekMate
++            && GoalCall::allow(*this, pos, ss, Shortcut::Extension))
+         {
+             Value singularBeta  = ttData.value - (59 + 66 * (ss->ttPv && !PvNode)) * depth / 63;
+             Depth singularDepth = newDepth / 2;
+@@ -1304,11 +1351,14 @@ moves_loop:  // When in check, search starts here
+ 
+         u64 nodeCount = rootNode ? u64(nodes) : 0;
+ 
++        const bool reductions_allowed = GoalCall::allow(*this, pos, ss, Shortcut::Reduction);
++
+         // Step 17. Make the move
+         do_move(pos, move, st, givesCheck, ss);
+ 
+         // Add extension to new depth
+         newDepth += extension;
++        newDepth = GoalCall::child_depth(*this, pos, ss, move, newDepth);
+ 
+         // Step 18. Compute and apply late moves reductions/extensions (LMR)
+ 
+@@ -1359,7 +1409,7 @@ moves_loop:  // When in check, search starts here
+             r += r * 276 / (256 * depth + 268);
+ 
+         // Apply the computed LMR
+-        if (depth >= 2 && moveCount > 1)
++        if (depth >= 2 && moveCount > 1 && reductions_allowed)
+         {
+             // In general we want to cap the LMR depth search at newDepth, but when
+             // reduction is negative, we allow this move a limited search extension
+@@ -1400,7 +1450,11 @@ moves_loop:  // When in check, search starts here
+ 
+             // If expected reduction is high, we reduce search depth here
+             value = -search<NonPV>(pos, ss + 1, -(alpha + 1), -alpha,
+-                                   newDepth - (r > 5234) - (r > 5487 && newDepth > 2), !cutNode);
++                                   newDepth
++                                     - (reductions_allowed
++                                          ? (r > 5234) + (r > 5487 && newDepth > 2)
++                                          : 0),
++                                   !cutNode);
+         }
+ 
+         // Step 20. For PV nodes only, do a full PV search on the first move
+@@ -1532,7 +1586,8 @@ moves_loop:  // When in check, search starts here
+                 }
+ 
+                 // Reduce other moves if we have found at least one score improvement
+-                if (depth > 3 && depth < 12 && !is_decisive(value))
++                if (depth > 3 && depth < 12 && !is_decisive(value)
++                    && GoalCall::allow(*this, pos, ss, Shortcut::Reduction))
+                     depth -= 3;
+ 
+                 assert(depth > 0);
+@@ -1553,7 +1608,8 @@ moves_loop:  // When in check, search starts here
+ 
+     // Step 23. Check for mate and stalemate, otherwise update bestmove/countermove stats
+ 
+-    assert(moveCount || !ss->inCheck || excludedMove || !MoveList<LEGAL>(pos).size());
++    assert(moveCount || !ss->inCheck || excludedMove || goalSkipped
++           || !MoveList<LEGAL>(pos).size());
+ 
+     // Adjust best value for fail high cases
+     if (bestValue >= beta && !is_decisive(bestValue) && !is_decisive(alpha))
+@@ -1561,9 +1617,13 @@ moves_loop:  // When in check, search starts here
+ 
+     // All legal moves have been searched: if there are no legal moves, it
+     // must be a mate or a stalemate (just a fail low score if we are in a
+-    // singular extension search).
++    // singular extension search). Where the goal left every move out, nothing is
++    // known: the evaluation stands in, or a draw value in check.
+     if (!moveCount)
+-        bestValue = excludedMove ? alpha : ss->inCheck ? mated_in(ss->ply) : VALUE_DRAW;
++        bestValue = excludedMove  ? alpha
++                  : goalSkipped   ? (ss->inCheck ? VALUE_DRAW : ss->staticEval)
++                  : ss->inCheck   ? mated_in(ss->ply)
++                                  : VALUE_DRAW;
+ 
+     // If there is a move that produces search value greater than alpha,
+     // we update the stats of searched moves.
+@@ -1618,7 +1678,7 @@ moves_loop:  // When in check, search starts here
+ 
+     // Step 24. Write gathered information in transposition table. Note that the
+     // static evaluation is saved as it was before correction history.
+-    if (!excludedMove && !(rootNode && pvIdx))
++    if (!excludedMove && !(rootNode && pvIdx) && !(goalSkipped && !moveCount))
+         ttWriter.write(posKey, value_to_tt(bestValue, ss->ply), ss->ttPv,
+                        bestValue >= beta    ? BOUND_LOWER
+                        : PvNode && bestMove ? BOUND_EXACT
+@@ -1629,7 +1689,7 @@ moves_loop:  // When in check, search starts here
+     // Adjust correction history if the best move is not a capture and
+     // the error direction matches whether we are above/below bounds.
+     if (!ss->inCheck && !(bestMove && pos.capture(bestMove))
+-        && (bestValue > ss->staticEval) == bool(bestMove))
++        && (bestValue > ss->staticEval) == bool(bestMove) && !(goalSkipped && !moveCount))
+     {
+         auto bonus =
+           std::clamp(int(bestValue - ss->staticEval) * depth * (bestMove ? 12 : 18) / 128,
+@@ -1652,6 +1712,16 @@ moves_loop:  // When in check, search starts here
+ template<NodeType nodeType>
+ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta) {
+ 
++    Value result = qsearch_body<nodeType>(pos, ss, alpha, beta);
++
++    GoalCall::finished(*this, pos, ss, alpha, beta, DEPTH_QS, result);
++
++    return result;
++}
++
++template<NodeType nodeType>
++Value Search::Worker::qsearch_body(Position& pos, Stack* ss, Value alpha, Value beta) {
++
+     static_assert(nodeType != Root);
+     constexpr bool PvNode = nodeType == PV;
+ 
+@@ -1659,7 +1729,8 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
+     assert(PvNode || (alpha == beta - 1));
+ 
+     // Check if we have an upcoming move that draws by repetition
+-    if (alpha < VALUE_DRAW && pos.upcoming_repetition(ss->ply))
++    if (alpha < VALUE_DRAW && pos.upcoming_repetition(ss->ply)
++        && GoalCall::allow(*this, pos, ss, Shortcut::UpcomingRepetition))
+     {
+         alpha = value_draw(nodes);
+         if (alpha >= beta)
+@@ -1691,11 +1762,15 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
+         selDepth = ss->ply + 1;
+ 
+     // Step 2. Check for an immediate draw or maximum ply reached
+-    if (pos.is_draw(ss->ply) || ss->ply >= MAX_PLY)
++    if (GoalCall::is_draw(*this, pos, ss->ply) || ss->ply >= MAX_PLY)
+         return (ss->ply >= MAX_PLY && !ss->inCheck) ? evaluate(pos) : VALUE_DRAW;
+ 
+     assert(0 <= ss->ply && ss->ply < MAX_PLY);
+ 
++    // The goal may end the line here
++    if (Value v; GoalCall::arrive(*this, pos, ss, alpha, beta, DEPTH_QS, v))
++        return v;
++
+     // Step 3. Transposition table lookup
+     posKey                         = pos.key();
+     auto [ttHit, ttData, ttWriter] = tt.probe(posKey);
+@@ -1707,7 +1782,8 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
+ 
+     // At non-PV nodes we check for an early TT cutoff
+     if (!PvNode && ttData.depth >= DEPTH_QS && is_valid(ttData.value)
+-        && (ttData.bound & (ttData.value >= beta ? BOUND_LOWER : BOUND_UPPER)))
++        && (ttData.bound & (ttData.value >= beta ? BOUND_LOWER : BOUND_UPPER))
++        && GoalCall::allow(*this, pos, ss, Shortcut::MemoryCutoff))
+         return ttData.value;
+ 
+     // Step 4. Static evaluation of the position
+@@ -1742,7 +1818,7 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
+         }
+ 
+         // Stand pat. Return immediately if static value is at least beta
+-        if (bestValue >= beta)
++        if (bestValue >= beta && GoalCall::allow(*this, pos, ss, Shortcut::StandPat))
+         {
+             if (!is_decisive(bestValue))
+                 bestValue = (441 * bestValue + 583 * beta) / 1024;
+@@ -1753,7 +1829,8 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
+             return bestValue;
+         }
+ 
+-        if (bestValue > alpha)
++        // With StandPat disallowed the value can be at or above beta here
++        if (bestValue > alpha && bestValue < beta)
+             alpha = bestValue;
+ 
+         futilityBase = ss->staticEval + 306;
+@@ -1769,22 +1846,31 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
+     MovePicker mp(pos, ttData.move, DEPTH_QS, &mainHistory, &lowPlyHistory, &captureHistory,
+                   contHist, &sharedHistory, ss->ply);
+ 
++    GoalCall::MoveSource moves(mp, *this, pos, ss);
++    bool                 goalSkipped = false;
++
+     // Step 5. Loop through all pseudo-legal moves until no moves remain
+     // or a beta cutoff occurs.
+-    while ((move = mp.next_move()) != Move::none())
++    while ((move = moves.next_move()) != Move::none())
+     {
+         assert(move.is_ok());
+ 
+         if (!pos.legal(move))
+             continue;
+ 
++        if (!GoalCall::keep_move(*this, pos, ss, move))
++        {
++            goalSkipped = true;
++            continue;
++        }
++
+         givesCheck = pos.gives_check(move);
+         capture    = pos.capture_stage(move);
+ 
+         moveCount++;
+ 
+         // Step 6. Pruning
+-        if (!is_loss(bestValue))
++        if (!is_loss(bestValue) && GoalCall::allow(*this, pos, ss, Shortcut::MovePruning))
+         {
+             // Futility pruning and moveCount pruning
+             if (!givesCheck && move.to_sq() != prevSq && !is_loss(futilityBase)
+@@ -1852,7 +1938,14 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
+     // Step 9. Check for mate and stalemate
+     // All legal moves have been searched. A special case: if we are
+     // in check and no legal moves were found, it is checkmate.
+-    if (!moveCount)
++    if (!moveCount && goalSkipped)
++    {
++        // The goal left every move out, which says nothing about mate or stalemate.
++        // Out of check the value is the evaluation already held.
++        if (ss->inCheck)
++            bestValue = VALUE_DRAW;
++    }
++    else if (!moveCount)
+     {
+         if (ss->inCheck)  // Checkmate!
+         {
+@@ -1873,9 +1966,10 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
+ 
+     // Step 10. Save gathered info in transposition table. The static evaluation
+     // is saved as it was before adjustment by correction history.
+-    ttWriter.write(posKey, value_to_tt(bestValue, ss->ply), pvHit,
+-                   bestValue >= beta ? BOUND_LOWER : BOUND_UPPER, DEPTH_QS, bestMove,
+-                   unadjustedStaticEval, tt.generation());
++    if (!(goalSkipped && !moveCount))
++        ttWriter.write(posKey, value_to_tt(bestValue, ss->ply), pvHit,
++                       bestValue >= beta ? BOUND_LOWER : BOUND_UPPER, DEPTH_QS, bestMove,
++                       unadjustedStaticEval, tt.generation());
+ 
+     // The search is now complete
+     assert(-VALUE_INFINITE < bestValue && bestValue < VALUE_INFINITE);
+@@ -1899,8 +1993,9 @@ TimePoint Search::Worker::elapsed() const {
+ // Evaluate the current position of the game tree, from the point of view of
+ // the side to move.
+ Value Search::Worker::evaluate(const Position& pos) {
+-    return Eval::evaluate(network[numaAccessToken], pos, accumulatorStack, refreshTable,
+-                          optimism[pos.side_to_move()]);
++    const Value native = Eval::evaluate(network[numaAccessToken], pos, accumulatorStack,
++                                        refreshTable, optimism[pos.side_to_move()]);
++    return GoalCall::evaluate(*this, pos, native);
+ }
+ 
+ namespace {
+@@ -2123,6 +2218,9 @@ void SearchManager::check_time(Search::Worker& worker) {
+     if (ponder)
+         return;
+ 
++    if (GoalCall::stop(worker))
++        worker.threads.stop = true;
++
+     if ((worker.limits.use_time_management() && (elapsed > tm.maximum() || stopOnPonderhit))
+         || (worker.limits.movetime && elapsed >= worker.limits.movetime)
+         || (worker.limits.nodes && worker.threads.nodes_searched() >= worker.limits.nodes))
+diff --git a/src/search.h b/src/search.h
+index 472e6eb..c37d598 100644
+--- a/src/search.h
++++ b/src/search.h
+@@ -19,6 +19,7 @@
+ #ifndef SEARCH_H_INCLUDED
+ #define SEARCH_H_INCLUDED
+ 
++#include "access.h"
+ #include <algorithm>
+ #include <array>
+ #include <atomic>
+@@ -355,7 +356,7 @@ class Worker {
+     SharedHistories& sharedHistory;
+     ContinuationHistory (&continuationHistory)[2][2];
+ 
+-   private:
++   ENGINE_PRIVATE:
+     bool iterative_deepening();
+ 
+     void do_move(Position& pos, const Move move, StateInfo& st, Stack* const ss);
+@@ -374,6 +375,13 @@ class Worker {
+     template<NodeType nodeType>
+     Value qsearch(Position& pos, Stack* ss, Value alpha, Value beta);
+ 
++    // The bodies of the two. search() and qsearch() hand their results to the goal.
++    template<NodeType nodeType>
++    Value search_body(
++      Position& pos, Stack* ss, Value alpha, Value beta, Depth depth, const bool cutNode);
++    template<NodeType nodeType>
++    Value qsearch_body(Position& pos, Stack* ss, Value alpha, Value beta);
++
+     int reduction(bool i, Depth d, int mn, int delta) const;
+ 
+     // Pointer to the search manager, only allowed to be called by the main thread
+diff --git a/src/shm.h b/src/shm.h
+index ae78712..c9ec9f7 100644
+--- a/src/shm.h
++++ b/src/shm.h
+@@ -19,6 +19,7 @@
+ #ifndef SHM_H_INCLUDED
+ #define SHM_H_INCLUDED
+ 
++#include "access.h"
+ #include <algorithm>
+ #include <cinttypes>
+ #include <cstddef>
+@@ -273,7 +274,7 @@ class SharedMemoryBackend {
+                                          : SystemWideSharedConstantAllocationStatus::NoAllocation;
+     }
+ 
+-   private:
++   ENGINE_PRIVATE:
+     void initialize(const std::string& shm_name, const T& value) {
+         const usize total_size = sizeof(T) + sizeof(IS_INITIALIZED_VALUE);
+ 
+@@ -439,7 +440,7 @@ class SharedMemoryBackend {
+         return std::nullopt;
+     }
+ 
+-   private:
++   ENGINE_PRIVATE:
+     std::optional<shm::SharedMemory<T>> shm1;
+ };
+ 
+@@ -501,14 +502,14 @@ struct SharedMemoryBackendFallback {
+         return "Shared memory not supported by the OS. Local allocation fallback.";
+     }
+ 
+-   private:
++   ENGINE_PRIVATE:
+     LargePagePtr<T> fallback_object;
+ };
+ 
+ // Platform-independent wrapper
+ template<typename T>
+ struct SystemWideSharedConstant {
+-   private:
++   ENGINE_PRIVATE:
+     static std::string createHashString(const std::string& input) {
+         char buf[1024];
+         std::snprintf(buf, sizeof(buf), "%016" PRIx64, hash_string(input));
+@@ -606,7 +607,7 @@ struct SystemWideSharedConstant {
+           backend);
+     }
+ 
+-   private:
++   ENGINE_PRIVATE:
+     auto get_ptr() const {
+         return std::visit(
+           [](const auto& end) -> void* {
+diff --git a/src/shm_unix.h b/src/shm_unix.h
+index 9e6f009..1f8e6ca 100644
+--- a/src/shm_unix.h
++++ b/src/shm_unix.h
+@@ -19,6 +19,7 @@
+ #ifndef SHM_UNIX_H_INCLUDED
+ #define SHM_UNIX_H_INCLUDED
+ 
++#include "access.h"
+ #include <atomic>
+ #include <cassert>
+ #include <cerrno>
+@@ -71,7 +72,7 @@ inline void* map_shared(int fd, usize size) noexcept {
+ }
+ 
+ class SharedMemoryRegistry {
+-   private:
++   ENGINE_PRIVATE:
+     inline static std::once_flag           register_atexit_once_;
+     inline static std::mutex               socket_paths_mutex_;
+     inline static std::vector<std::string> socket_paths_;
+@@ -134,7 +135,7 @@ struct UniqueFd {
+         fd_ = fd;
+     }
+ 
+-   private:
++   ENGINE_PRIVATE:
+     int fd_ = -1;
+ };
+ 
+@@ -195,7 +196,7 @@ struct InitLock {
+ 
+     bool is_valid() const { return lock_fd_.is_valid(); }
+ 
+-   private:
++   ENGINE_PRIVATE:
+     UniqueFd lock_fd_;
+     explicit InitLock(UniqueFd lock_fd) :
+         lock_fd_(std::move(lock_fd)) {}
+@@ -203,10 +204,11 @@ struct InitLock {
+ 
+ template<typename T>
+ class SharedMemory {
++   ENGINE_PRIVATE:
+     static_assert(std::is_trivially_copyable_v<T>, "T must be trivially copyable");
+     static_assert(!std::is_pointer_v<T>, "T cannot be a pointer type");
+ 
+-   private:
++   ENGINE_PRIVATE:
+     std::string name_;
+     void*       mapped_ptr_ = nullptr;
+     T*          data_ptr_   = nullptr;  // = mapped_ptr_
+@@ -273,7 +275,7 @@ class SharedMemory {
+         return *data_ptr_;
+     }
+ 
+-   private:
++   ENGINE_PRIVATE:
+     void swap(SharedMemory& other) noexcept {
+         std::swap(name_, other.name_);
+         std::swap(mapped_ptr_, other.mapped_ptr_);
+diff --git a/src/thread.cpp b/src/thread.cpp
+index d767268..432eaf3 100644
+--- a/src/thread.cpp
++++ b/src/thread.cpp
+@@ -32,6 +32,7 @@
+ #include <utility>
+ 
+ #include "bitboard.h"
++#include "goal_calls.h"
+ #include "history.h"
+ #include "memory.h"
+ #include "movegen.h"
+@@ -322,6 +323,8 @@ void ThreadPool::start_thinking(const OptionsMap&  options,
+ 
+     Tablebases::Config tbConfig = Tablebases::rank_root_moves(options, pos, rootMoves);
+ 
++    GoalCall::search_starts(pos, rootMoves, limits);
++
+     // After ownership transfer 'states' becomes empty, so if we stop the search
+     // and call 'go' again without setting a new position states.get() == nullptr.
+     assert(states.get() || setupStates.get());
+diff --git a/src/thread.h b/src/thread.h
+index 111659c..41b68a9 100644
+--- a/src/thread.h
++++ b/src/thread.h
+@@ -19,6 +19,7 @@
+ #ifndef THREAD_H_INCLUDED
+ #define THREAD_H_INCLUDED
+ 
++#include "access.h"
+ #include <atomic>
+ #include <condition_variable>
+ #include <functional>
+@@ -60,7 +61,7 @@ class OptionalThreadToNumaNodeBinder {
+             return NumaReplicatedAccessToken(numaId);
+     }
+ 
+-   private:
++   ENGINE_PRIVATE:
+     const NumaConfig* numaConfig;
+     NumaIndex         numaId;
+ };
+@@ -98,7 +99,7 @@ class Thread {
+     LargePagePtr<Search::Worker> worker;
+     std::function<void()>        jobFunc;
+ 
+-   private:
++   ENGINE_PRIVATE:
+     std::mutex                mutex;
+     std::condition_variable   cv;
+     usize                     idx, idxInNuma, totalNuma, nthreads;
+@@ -163,7 +164,7 @@ class ThreadPool {
+     auto size() const noexcept { return threads.size(); }
+     auto empty() const noexcept { return threads.empty(); }
+ 
+-   private:
++   ENGINE_PRIVATE:
+     StateListPtr                         setupStates;
+     std::vector<std::unique_ptr<Thread>> threads;
+     std::vector<NumaIndex>               boundThreadToNumaNode;
+diff --git a/src/thread_native.h b/src/thread_native.h
+index fce1c87..6df7fff 100644
+--- a/src/thread_native.h
++++ b/src/thread_native.h
+@@ -33,6 +33,8 @@
+     #include "misc.h"
+ #endif
+ 
++#include "access.h"
++
+ namespace Stockfish {
+ 
+ struct NativeThreadOptions {
+@@ -82,6 +84,7 @@ struct ThreadCallable final: ThreadCallableBase {
+ // equal to the Linux 8MB default, on platforms that support it.
+ 
+ class NativeThread {
++   ENGINE_PRIVATE:
+     pthread_t thread;
+     bool      running_ = false;
+ 
+diff --git a/src/timeman.h b/src/timeman.h
+index 437f6bb..d23fd5e 100644
+--- a/src/timeman.h
++++ b/src/timeman.h
+@@ -20,6 +20,7 @@
+ #define TIMEMAN_H_INCLUDED
+ 
+ 
++#include "access.h"
+ #include <limits>
+ 
+ #include "misc.h"
+@@ -54,7 +55,7 @@ class TimeManagement {
+     void clear();
+     void advance_nodes_time(i64 nodes);
+ 
+-   private:
++   ENGINE_PRIVATE:
+     static constexpr TimePoint NoBound = std::numeric_limits<TimePoint>::max() / 2;
+ 
+     TimePoint startTime;
+diff --git a/src/tt.h b/src/tt.h
+index 3de1a97..ec89ca4 100644
+--- a/src/tt.h
++++ b/src/tt.h
+@@ -19,6 +19,7 @@
+ #ifndef TT_H_INCLUDED
+ #define TT_H_INCLUDED
+ 
++#include "access.h"
+ #include <tuple>
+ 
+ #include "misc.h"
+@@ -73,7 +74,7 @@ struct TTWriter {
+     void write(Key k, Value v, bool pv, Bound b, Depth d, Move m, Value ev, u8 generation8);
+     void penalize(int penalty);  // decrement stored depth by the penalty
+ 
+-   private:
++   ENGINE_PRIVATE:
+     friend class TranspositionTable;
+     TTEntry* entry;
+     TTWriter(TTEntry* tte);
+@@ -111,7 +112,7 @@ class TranspositionTable {
+     // The hash function; its only external use is memory prefetching
+     TTEntry* first_entry(const Key key) const;
+ 
+-   private:
++   ENGINE_PRIVATE:
+     friend struct TTEntry;
+ 
+     usize    clusterCount;
+diff --git a/src/tune.h b/src/tune.h
+index bc3fb35..be1c5ea 100644
+--- a/src/tune.h
++++ b/src/tune.h
+@@ -19,6 +19,7 @@
+ #ifndef TUNE_H_INCLUDED
+ #define TUNE_H_INCLUDED
+ 
++#include "access.h"
+ #include <memory>
+ #include <string>
+ #include <type_traits>  // IWYU pragma: keep
+@@ -78,6 +79,7 @@ struct SetRange {
+ // order in which have been defined.
+ 
+ class Tune {
++   ENGINE_PRIVATE:
+ 
+     using PostUpdate = void();  // Post-update function
+ 
+diff --git a/src/types.h b/src/types.h
+index f51bdb8..220e612 100644
+--- a/src/types.h
++++ b/src/types.h
+@@ -89,6 +89,8 @@
+         #define pdep(b, m) _pdep_u64(b, m)
+     #endif
+ 
++#include "access.h"
++
+ namespace Stockfish {
+ 
+     #ifdef USE_POPCNT
+@@ -327,7 +329,7 @@ struct DirtyThreat {
+     bool   add() const { return data >> 31; }
+     u32    raw() const { return data; }
+ 
+-   private:
++   ENGINE_PRIVATE:
+     u32 data;
+ };
+ 
+@@ -487,7 +489,7 @@ class Move {
+     static constexpr int FromSqShift = 6;
+     static constexpr int ToSqShift   = 0;
+ 
+-   protected:
++   ENGINE_PROTECTED:
+     u16 data;
+ };
+ 
+diff --git a/src/uci.h b/src/uci.h
+index 4d3c4cb..8a52f71 100644
+--- a/src/uci.h
++++ b/src/uci.h
+@@ -19,6 +19,7 @@
+ #ifndef UCI_H_INCLUDED
+ #define UCI_H_INCLUDED
+ 
++#include "access.h"
+ #include <iostream>
+ #include <string>
+ #include <string_view>
+@@ -55,7 +56,7 @@ class UCIEngine {
+ 
+     auto& engine_options() { return engine.get_options(); }
+ 
+-   private:
++   ENGINE_PRIVATE:
+     Engine      engine;
+     CommandLine cli;
+     std::string currentCmd;
+diff --git a/src/ucioption.h b/src/ucioption.h
+index 2fe3952..0bc9b40 100644
+--- a/src/ucioption.h
++++ b/src/ucioption.h
+@@ -19,6 +19,7 @@
+ #ifndef UCIOPTION_H_INCLUDED
+ #define UCIOPTION_H_INCLUDED
+ 
++#include "access.h"
+ #include <functional>
+ #include <iosfwd>
+ #include <map>
+@@ -56,7 +57,7 @@ class Option {
+ 
+     int operator<<(const Option&) = delete;
+ 
+-   private:
++   ENGINE_PRIVATE:
+     friend class OptionsMap;
+     friend class Engine;
+     friend class Tune;
+@@ -89,7 +90,7 @@ class OptionsMap {
+ 
+     usize count(const std::string&) const;
+ 
+-   private:
++   ENGINE_PRIVATE:
+     friend class Engine;
+     friend class Option;
+ 

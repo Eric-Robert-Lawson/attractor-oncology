@@ -1,6 +1,6 @@
 # The Stockfish Bridge
 
-**Status.** Approved by the designer as a basis on 28 November 2026, to be corrected as the work gains resolution. A working record of the bridge with Stockfish: the integrated specification in which the priors and the goal are brought inside the evaluator. It takes `boundary_board_states_f_p_construction.md` as its base, changes no other file, and can be set aside or deleted without affecting them, so that the work can pivot if needed. It adds no primitive, does not touch the hard core (`boundary_board_states.md` §14 items 7 to 11), and belongs to the protective belt. It names Stockfish because the designer directed this file to focus on it. Choosing this does not rule out other approaches or other engines. §1 holds the designer's statements, kept close to his words. §2 holds the session's readings, which are not his statements. No bridge has been built, and no code has been changed for it.
+**Status.** Approved by the designer as a basis on 28 November 2026, to be corrected as the work gains resolution. A working record of the bridge with Stockfish: the integrated specification in which the priors and the goal are brought inside the evaluator. It takes `boundary_board_states_f_p_construction.md` as its base, changes no other file, and can be set aside or deleted without affecting them, so that the work can pivot if needed. It adds no primitive, does not touch the hard core (`boundary_board_states.md` §14 items 7 to 11), and belongs to the protective belt. It names Stockfish because the designer directed this file to focus on it. Choosing this does not rule out other approaches or other engines. §1 holds the designer's statements, kept close to his words. §2 holds the session's readings, which are not his statements. Where the build stands is in the plan block at the end of §3.
 
 ---
 
@@ -22,6 +22,8 @@
 14. **A goal loader, inside by default.** (29 November 2026) The designer states that a goal loader is the way forward, rather than editing and rebuilding by hand, since progressing priors requires chained changes of goals, and goals are already kept in their own files to be loaded. F and P are built into the engine and goals are loaded as C++ files, with the Python F and P code as the basis for the logic. He agreed that the same goal code can be loaded during progression and built in for play. Inside the evaluator is the default, batch collection included, for efficiency, which may help the balance of speed, storage and coverage, and because information inside the evaluator that affects the priors is not visible or measurable from outside. Work outside is not excluded: it is a departure from the default made for a reason, such as independent checking. A loaded goal has access to all of the engine's internals.
 15. **The costs accepted with this default.** (29 November 2026) The designer states that the default brings more work. A bug in a loaded goal can take the engine down, so more rests on goal logic being sound. Other engines need their own bridges and builds. Goal files are tied to a version of Stockfish and need porting between versions, a manageable and understood cost. Independent checking is not blocked: nothing restricts using the priors to check, and a counterexample to them can emerge as a game run against the priors within the evaluator with a new goal.
 16. **The programmable front reaches wherever the engine has access.** (29 November 2026) The designer states that the engine's internals are the places where the engine can call a goal if one is specified. The bridge can give the programmable front access wherever it can have access, and that front is variable: one goal file can specify reaching all of the surfaces at which the engine can query. He states that he cannot say in advance what passes when a crash happens, since that depends on the variable front and can itself be a consideration of the goal.
+17. **Games may repeat, and the front can account for it.** (29 November 2026) Games repeating is a potential point of improvement for integrated specifications, which the programmable goal front can possibly account for, especially with the batch inside the evaluator. This is why inside is the default: defaulting to outside would have excluded this approach architecturally, through premature specification.
+18. **A pool of goal files under a protocol.** (29 November 2026) One goal file can serve both sides if goals can depend on whose move it is. Goals could be chained into one build: a pool of goal files used by an ordered protocol, a mapping of which goals are used when and which inputs and outputs depend on what. The program should allow this. It relates to smart compression of generative pruned proof trees for part-wise certification.
 
 ---
 
@@ -103,6 +105,8 @@ These are offered for correction. They decide nothing. Readings 1, 6, 7 and 8 we
     - F and P hand on the batch and the priors without reading them, as the code does now, so the engine fixes no format for them.
     - The remaining files are supporting machinery in which no decision for a goal was identified. A loaded goal still has access to them (statement 14).
     - A goal that collects information during a search has to handle the engine searching with several threads.
+13. **Repeated games, 29 November 2026.** With a fixed depth or board state count, one thread and cleared memory, Stockfish is expected to play the same game from the same start, and F drops repeats. Not measured.
+14. **What statement 18 builds on, 29 November 2026.** Statement 18 builds on goals general 13, exact check 28, construction 67 and `goals/chain.py`, which chains in a line. The protocol is read as goal code, so the engine fixes no order. One goal file can include several pieces (tested here with a made-up network). Separately built files loaded together need a loader addition, for the stage 3 plan.
 
 ---
 
@@ -123,13 +127,16 @@ Listed by the session. None of these is decided.
 |---|---|---|---|
 | 0 | none, the unchanged release | `bench` 2497913 | done 29 November, designer's MacBook Air: 2497913, 1869695 nodes/second, one run |
 | 1 | `GoalFile` setting, goal outline, loader, empty goal | 2497913 | done 29 November: goal loaded on the MacBook Air, 2497913, 1825959 nodes/second, one run |
-| 2 | calls at the search surfaces (reading 12), counting goal | 2497913, and the count shows calls | next |
-| 3 | F, P and the loop in C++ | games play and a batch comes out | |
+| 2 | calls at the search surfaces (reading 12), counting goal | 2497913, and the count shows calls | done 29 November, with `stage2_r2.patch`: MacBook Air, 2497913 without a goal (1799649 nodes/second) and with the counting goal (1793189), counts shown, one run each |
+| 3 | F, P and the loop in C++ | games play and a batch comes out | next, not started |
 
-- Code so far: `stage1.patch` against `sf_19`, held by the designer. A goal that cannot be loaded stops the engine, and a goal file changed after loading is refused under the same name. The goal outline has only the loading point until stage 2.
+- Code so far: `stage2_r2.patch` against unchanged `sf_19`, which includes stage 1, held by the designer. A goal that cannot be loaded stops the engine, as does a goal that picks an illegal move. A goal file changed after loading is refused under the same name. The goal's points and their limits are written in `goal.h`.
 - Choices: private parts of the engine are opened to goals. The progression build is made without whole-program optimization, and a play build with the goal built in comes later. Goals are switched while running by loading a new file, and old ones are not unloaded. Search memory is cleared on a switch unless the goal says otherwise. A goal built for a different engine build is refused.
 - Held for later: applying the priors, certainty inside the fixed depth, certifying draws. No goal yet adds entries to the priors. No number for the fixed depth is chosen, and the code's default limits are not choices of the designer.
 - Unchecked: the figure in the designer's example in goals general statement 25.
+- The counting goal is a sanity check of the calls and of speed, not a goal of the program. One run each showed a negligible change in speed, which does not exclude a change within the window of acceptable deviation between runs.
+- Chosen by the session, not specified by the designer: where a goal leaves out every move in a board state, the engine uses its evaluation, or a draw value in check, and does not save the result.
+- Not reached by stage 2: batch, game start and end, P, holding priors, telling board states and segments apart. The call for a finished board state was added on 29 November as a correction to stage 2. It can change the result handed back (the session's choice).
 
 ---
 

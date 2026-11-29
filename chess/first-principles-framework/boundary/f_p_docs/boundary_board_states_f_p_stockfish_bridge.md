@@ -80,11 +80,9 @@ Listed by the session. None of these is decided.
 - What the engine asks of the priors during a search, and which answers the bridge can act on.
 - How goals are taken in so that the goal front stays programmable.
 - How certainty is held inside the depth window (reading 2).
-- How a result that is only unresolved within d is kept apart from a draw.
+- How a draw is certified. An unresolved draw resorts to the native engine's evaluation (goals general file, statement 25).
 - How the d of the prior that was left is carried, so that the next one entered has a smaller d (goals general file, statement 22).
 - How move history and the move count rules are handled at a lookup. The search applies the 50-move rule, while the start selection document removes it and the 75-move rule.
-- Whose win a certified prior records.
-- Which side's priors apply on the opponent's turns inside a search.
 - Whether the two sides of self-play share the search's memory.
 
 ---
@@ -92,7 +90,7 @@ Listed by the session. None of these is decided.
 ## 4. Held elsewhere
 
 - Construction file, item 99: the bridge, which itself fixes nothing.
-- Goals general file: statement 16 (an engine's integration of priors is an integrated specification), 17 (the bridge as the preferred choice), 18 (the search between anchoring points, where whether a prior ends the search is the goal's decision), 19 (the cost of using priors), 20 (every prior as an opportunity cost), 21 (fixed depth, coverage spread across the boundary), 22 (direction from a smaller d), 23 (a prior points only within its own boundary).
+- Goals general file: statement 16 (an engine's integration of priors is an integrated specification), 17 (the bridge as the preferred choice), 18 (the search between anchoring points, where whether a prior ends the search is the goal's decision), 19 (the cost of using priors), 20 (every prior as an opportunity cost), 21 (fixed depth, coverage spread across the boundary), 22 (direction from a smaller d), 23 (a prior points only within its own boundary), 24 (each side's priors record its forced wins, and both sides use both), 25 (draws are left unresolved unless certified as draws).
 - Goal work file, statement 28: feeding the priors back into the evaluator through a bridge.
 - Empirical record, §2 item 3: the engine slot in the code as it stood on 28 November 2026.
 

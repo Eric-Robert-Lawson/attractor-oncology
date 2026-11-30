@@ -120,7 +120,7 @@ Listed by the session. None of these is decided.
 - How certainty is held inside the depth window (reading 2).
 - How a draw is certified. An unresolved draw resorts to the native engine's evaluation (goals general file, statement 25).
 - How the d of the prior that was left is carried, so that the next one entered has a smaller d (goals general file, statement 22).
-- How move history and the move count rules are handled at a lookup. The search applies the 50-move rule, while the start selection document removes it and the 75-move rule.
+- How move history is handled at a lookup. The move count is settled: the program follows the 50-move rule, as the search does, with no limit as a calibration choice (`boundary_board_states.md` §7, revised 29 November 2026).
 - Whether the two sides of self-play share the search's memory.
 - How entries on the two sides of an irreversible change are compared, since their d values measure different things. Held for the process of applying the bridge.
 

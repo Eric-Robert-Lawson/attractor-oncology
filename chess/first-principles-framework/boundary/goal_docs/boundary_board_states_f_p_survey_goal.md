@@ -21,6 +21,10 @@
 13. **The survey must account for priors.** (29 November 2026) The designer states that the survey is not bounded to a case with no priors: it is a program with variable goals, and no approach is specified. Uncertainty can be surveyed relative to known prior coverage, so the survey will include priors, and their future implementation is to be considered explicitly when the survey is approached. Past the scope of exhaustive coverage there may be no Syzygy to rely on, and the survey would then depend on existing priors instead. That is an integrated specification for when the point is reached. Approaching with Syzygy is sufficient for now. This is not a blocker.
 14. **The survey names board states by number.** (29 November 2026) The designer states that generating a board state from its number, with a spigot function (unranking), is how the survey should approach, if viable, since it is piece agnostic and generalizable. He identifies it as a potentially major and scalable way to mitigate storage, by rederiving the board state in place of keeping it. It is considered with the specification of the child field and the d-depth field.
 15. **The survey is considered by destinations.** (29 November 2026) The designer states that the survey is considered from the conditions in the d-depth metric. Where there is a pool of solutions, one is chosen. A deviation that is not otherwise resolved constructs a new point for a prior, with closure toward full coverage.
+16. **A small-scale test of the storage window claim.** (29 November 2026) The designer states that goals general statement 29 is to be tested on a small scale, to try to prove the principle. KRvK is taken first, then KQvK, then KPvK, built back to front and played with only the current boundary loaded. He accepts that KRvK alone cannot test the claim, since its only way out is to bare kings, which the rules decide.
+17. **The survey folds by symmetry, and destinations keep the entry's orientation.** (29 November 2026) The designer states that symmetric folding is baked into the goal. For KRvK the survey takes every legal board state, with either side to move, one representative for each fold class. Resolving one resolves its folds, without repeated work, and work proceeds back to front from the conditions. He accepts the session's rule that the destination and child are written as full board state numbers in the orientation of the representative, so that the transformation that finds the representative also recovers them, and no symmetry is stored. The destination is the condition, a terminal condition or the condition that changes the segment, and not the link between priors. The child is that link. There may be priors between an entry and its condition that bound the search space between priors, and their reachability allows resolution progressively, following the trail until the child matches the condition. The child and the condition are compared on the board as played, after unfolding, since two entries along a trail may be stored in different orientations.
+18. **What the batch keeps is a variable choice of the goal.** (29 November 2026) The designer states that what the batch keeps depends entirely on the goal and is an integrated specification of the goal front, and that there is no hardcoded correct method for what information is best to put in a batch. A choice is made only because one is needed to execute anything, and at each run it can be chosen anew by what is made to matter. The usefulness of the output may suffer from poor choices, which is always to be considered. For the first KRvK run he goes with the session's choices: for each deviation, the board state number, the engine's move, whether the result was thrown away or the move still wins but is slower, and the distance before and after; once per run, t, the engine settings and the machine; nothing for board states without a deviation; for Black, a deviation only where Black had a draw and gave it up; and distances computed exactly, back from the mates, with Syzygy as the cross-check.
+19. **Each board state is judged on its own, from a count of zero.** (29 November 2026) The designer states that the survey judges each board state with the count at zero, and with memory cleared. Where priors are used, the moves in the segment can be calculated from that point, to check for a violation of the 50-move rule and to weigh its effect. A forced draw may be a route worth keeping, but generating destinations for every position that a reduced count produces is not taken on. Positions the count draws under optimal play are left unresolved. He accepts the session's points: this holds for the attacking side where d is exactly the shortest; the defending side may draw late in the count by lasting it out, and the moves that do so are not recorded. This is a choice for the first run and is variable (statement 18).
 
 ---
 
@@ -28,7 +32,7 @@
 
 In the goal work file (`boundary_board_states_f_p_goal_work.md`, §2): item 13 (whether the engine resolves a boundary without priors, found by comparison with pruned proof trees), item 16 (the time given to the engine) and item 18 (that time as a variable of the class of each boundary). They stay there because the priors front needs them too.
 
-In the goals general file (`boundary_board_states_f_p_goals_general.md`): statements 23 (where a destination can lie), 27 (forced draws and boundary board states), 28 (the board state before each optimal exit) and 29 (downstream resolution is baked in and need not be in the storage window).
+In the goals general file (`boundary_board_states_f_p_goals_general.md`): statements 23 (where a destination can lie), 27 (forced draws and boundary board states), 28 (the board state before each optimal exit), 29 (downstream resolution is baked in and need not be in the storage window), 30 (t depends on the setup and is settled last), 31 (priors built on a weaker machine serve a stronger one) and 32 (a draw by the count need not be recorded).
 
 ---
 
@@ -36,15 +40,13 @@ In the goals general file (`boundary_board_states_f_p_goals_general.md`): statem
 
 Listed by the session, to resolve with the designer.
 
-- Which irreversible segmented boundary comes first (statements 2, 7).
-- The time per board state: seconds, depth or board states searched (statements 10, 12).
-- Which board states to start from (statements 1, 10).
+- t, and the configuration it holds under, waits until the end (goals general statement 30). Until then, runs use values labelled as test values and record the configuration.
 - The limit x (statement 4).
-- What the batch keeps (statements 6, 11).
-- Whether the two sides share search memory, and how the 50-move rule is handled (bridge file, §3).
+- Whether the two sides share search memory in play (bridge file, §3). The survey's first run clears memory for each board state (statement 19). The 50-move rule is followed (`boundary_board_states.md` §7).
+- For later: testing that the defending side's late-count draws can be read at play without being recorded (goals general statement 32).
 - For later, not a blocker: how existing priors serve as the reference where Syzygy does not reach, and whether the engine under test uses them in its own search (statement 13).
 - What numbering saves over a packed board state, and what it costs to compute (not measured; statement 14).
-- Where a destination lies downstream, whether d counts to the capture or to the final condition (goals general statement 23).
+- Where a destination lies downstream, whether d counts to the capture or to the final condition (goals general statement 23). Under the 50-move rule, the check needs the distance to the next capture, pawn move or mate (`boundary_board_states.md` §7).
 - Whether win and draw ever need telling apart where a goal looks ahead instead of following: a search that stops on an entry, or a check of the other side's priors (goals general statements 24 and 28). A goal that needs it adds it.
 - Building looks ahead, so win and draw must be known there, in working data and not in the priors. Whether building needs only the next boundaries down is not shown.
 
@@ -58,7 +60,6 @@ On testing goals general statement 29, put by the session:
 - Syzygy stores values, so choosing a move means looking up what moves lead to, across captures too. A prior holding the choice already made does not need that lookup.
 - The gain depends on how large downstream is compared with the boundary itself: likely modest without pawns, potentially large with pawns, where each pawn square is its own boundary.
 - It could fail through too many exits to hold, landings that cannot be judged without going deeper, or choices that take more storage than they save.
-- Suggested first test, not yet chosen: KPvK, built back to front, then played with only the current boundary loaded.
 
 Before any run, F has to be written as goal code.
 
@@ -66,4 +67,4 @@ Before any run, F has to be written as goal code.
 
 ## 4. Provenance
 
-The statements of §1 are the designer's, of 27 November 2026, except items 10 to 12, of 28 November 2026, and items 13 to 15, of 29 November 2026. Items 1 to 7 were first recorded in the goal work file, as its items 19 to 22 and 24 to 26, and were moved here at the designer's direction. Item 8 is also in the goal work file, as its item 27. Item 9 was added the same day. Construction file statements 20, 21 and 26 hold the fixed window of proof size and its reset at chaining points.
+The statements of §1 are the designer's, of 27 November 2026, except items 10 to 12, of 28 November 2026, and items 13 to 19, of 29 November 2026. Items 1 to 7 were first recorded in the goal work file, as its items 19 to 22 and 24 to 26, and were moved here at the designer's direction. Item 8 is also in the goal work file, as its item 27. Item 9 was added the same day. Construction file statements 20, 21 and 26 hold the fixed window of proof size and its reset at chaining points.

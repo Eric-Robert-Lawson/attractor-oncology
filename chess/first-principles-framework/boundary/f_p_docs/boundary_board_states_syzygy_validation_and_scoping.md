@@ -38,8 +38,8 @@ and their tempo terms), `boundary_board_states_piece_structure_composition.md` (
    certifies leaves of refutation lines where they reach seven pieces or fewer, is in survey §4f.
 2. **What the table's distance is.** Syzygy gives win, draw or loss and a distance to zeroing, the next capture or pawn move. It does
    not give distance to mate. The python-chess documentation states that the value can be off by one, and that it encodes the 50-move
-   rule, with cursed wins and blessed losses above 100. The program does not follow that rule, so the meaning of the distance for the
-   program needs checking. The mining file (§5) already notes that the distance to zeroing is not the distance to mate.
+   rule, with cursed wins and blessed losses above 100. The program follows that rule, with no limit as a calibration choice
+   (`boundary_board_states.md` §7, revised 29 November 2026), so the meaning of the distance needs checking in both cases. The mining file (§5) already notes that the distance to zeroing is not the distance to mate.
 3. **Zeroing and the segments.** A zeroing move is an irreversible move, so the table's distance is cut at the same places as the
    program's segmented boundaries. This suggests that segmented progression can be read from the table, as item 6 of §1 says. It is a
    reading and is not worked out.

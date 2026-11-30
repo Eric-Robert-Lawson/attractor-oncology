@@ -24,6 +24,8 @@
 16. **The programmable front reaches wherever the engine has access.** (29 November 2026) The designer states that the engine's internals are the places where the engine can call a goal if one is specified. The bridge can give the programmable front access wherever it can have access, and that front is variable: one goal file can specify reaching all of the surfaces at which the engine can query. He states that he cannot say in advance what passes when a crash happens, since that depends on the variable front and can itself be a consideration of the goal.
 17. **Games may repeat, and the front can account for it.** (29 November 2026) Games repeating is a potential point of improvement for integrated specifications, which the programmable goal front can possibly account for, especially with the batch inside the evaluator. This is why inside is the default: defaulting to outside would have excluded this approach architecturally, through premature specification.
 18. **A pool of goal files under a protocol.** (29 November 2026) One goal file can serve both sides if goals can depend on whose move it is. Goals could be chained into one build: a pool of goal files used by an ordered protocol, a mapping of which goals are used when and which inputs and outputs depend on what. The program should allow this. It relates to smart compression of generative pruned proof trees for part-wise certification.
+19. **The bridge ends at the goal front.** (29 November 2026) Stage 3 is removed from the bridge requirements, since the rest depends on integrated specifications. The variable goal front and the formation of the priors are outside the scope of the bridge specification. A null game with the final patch is the sanity test that takes stage 3's place.
+20. **How the goal pool operates.** (29 November 2026) The designer architected it on purpose: a master goal file orchestrates the process, imports or depends on the reachable goal files it integrates, and dictates what is going on.
 
 ---
 
@@ -95,7 +97,7 @@ These are offered for correction. They decide nothing. Readings 1, 6, 7 and 8 we
     | Telling board states and segments apart | `position.cpp` | `fp/identify.py` |
     | Draws by rule inside a search | `position.cpp`, `search.cpp` | none |
     | The moves a search starts with | `thread.cpp` | none |
-    | Arriving at a board state, in the main search and at the end of a line | `search.cpp`, and the Syzygy lookup in `syzygy/` | none |
+    | Arriving at and finishing a board state, in the main search and at the end of a line | `search.cpp`, and the Syzygy lookup in `syzygy/` | none |
     | Choosing, ordering and skipping moves | `movegen.cpp`, `movepick.cpp`, `search.cpp` | none |
     | How deep and how long to search | `search.cpp`, `timeman.cpp` | the limit given to the engine slot |
     | Evaluation and scores | `evaluate.cpp`, `nnue/`, `score.cpp`, `types.h` | none |
@@ -105,8 +107,9 @@ These are offered for correction. They decide nothing. Readings 1, 6, 7 and 8 we
     - F and P hand on the batch and the priors without reading them, as the code does now, so the engine fixes no format for them.
     - The remaining files are supporting machinery in which no decision for a goal was identified. A loaded goal still has access to them (statement 14).
     - A goal that collects information during a search has to handle the engine searching with several threads.
-13. **Repeated games, 29 November 2026.** With a fixed depth or board state count, one thread and cleared memory, Stockfish is expected to play the same game from the same start, and F drops repeats. Not measured.
-14. **What statement 18 builds on, 29 November 2026.** Statement 18 builds on goals general 13, exact check 28, construction 67 and `goals/chain.py`, which chains in a line. The protocol is read as goal code, so the engine fixes no order. One goal file can include several pieces (tested here with a made-up network). Separately built files loaded together need a loader addition, for the stage 3 plan.
+13. **Repeated games, 29 November 2026.** On the designer's MacBook Air, the same start at depth 10 (a test value), one thread and cleared memory gave the same game twice. F drops repeats. The designer approved this for now, with the understanding that it can be variable under constraints for storage closer to the limit.
+14. **What statement 18 builds on, 29 November 2026.** Statement 18 builds on goals general 13, exact check 28, construction 67 and `goals/chain.py`, which chains in a line. The protocol is read as goal code, so the engine fixes no order. One goal file can include several pieces (tested here with a made-up network). A master goal file needs no engine change (statement 20).
+15. **F and P under statement 19, 29 November 2026.** Statements 3 and 14 describe F and P as built into the engine. Under statement 19 the patch holds no F, P or loop. They can run inside the engine as goal code, and none is written yet. The session's reading is that their base logic does not depend on integrated specifications.
 
 ---
 
@@ -128,15 +131,15 @@ Listed by the session. None of these is decided.
 | 0 | none, the unchanged release | `bench` 2497913 | done 29 November, designer's MacBook Air: 2497913, 1869695 nodes/second, one run |
 | 1 | `GoalFile` setting, goal outline, loader, empty goal | 2497913 | done 29 November: goal loaded on the MacBook Air, 2497913, 1825959 nodes/second, one run |
 | 2 | calls at the search surfaces (reading 12), counting goal | 2497913, and the count shows calls | done 29 November, with `stage2_r2.patch`: MacBook Air, 2497913 without a goal (1799649 nodes/second) and with the counting goal (1793189), counts shown, one run each |
-| 3 | F, P and the loop in C++ | games play and a batch comes out | next, not started |
+| 3 | null sanity game with `bridge_stage_final.patch` | 2497913, and a game reaches its end | done 29 November: MacBook Air, 2497913 (1824626 nodes/second, one run); from king and rook against king at depth 10 (test values), drawn by the 50-move rule after 100 half moves, the same game both times |
 
-- Code so far: `stage2_r2.patch` against unchanged `sf_19`, which includes stage 1, held by the designer. A goal that cannot be loaded stops the engine, as does a goal that picks an illegal move. A goal file changed after loading is refused under the same name. The goal's points and their limits are written in `goal.h`.
+- Code so far: `bridge_stage_final.patch` against unchanged `sf_19`, which includes stages 1 and 2, held by the designer. A goal that cannot be loaded stops the engine, as does a goal that picks an illegal move. A goal file changed after loading is refused under the same name. The goal's points and their limits are written in `goal.h`.
 - Choices: private parts of the engine are opened to goals. The progression build is made without whole-program optimization, and a play build with the goal built in comes later. Goals are switched while running by loading a new file, and old ones are not unloaded. Search memory is cleared on a switch unless the goal says otherwise. A goal built for a different engine build is refused.
 - Held for later: applying the priors, certainty inside the fixed depth, certifying draws. No goal yet adds entries to the priors. No number for the fixed depth is chosen, and the code's default limits are not choices of the designer.
 - Unchecked: the figure in the designer's example in goals general statement 25.
 - The counting goal is a sanity check of the calls and of speed, not a goal of the program. One run each showed a negligible change in speed, which does not exclude a change within the window of acceptable deviation between runs.
 - Chosen by the session, not specified by the designer: where a goal leaves out every move in a board state, the engine uses its evaluation, or a draw value in check, and does not save the result.
-- Not reached by stage 2: batch, game start and end, P, holding priors, telling board states and segments apart. The call for a finished board state was added on 29 November as a correction to stage 2. It can change the result handed back (the session's choice).
+- The patch holds no F, P, loop or priors. A missing call point would take an engine rebuild. The call for a finished board state was added on 29 November as a correction to stage 2. It can change the result handed back (the session's choice).
 
 ---
 

@@ -900,20 +900,35 @@ where that changes.
 
 ---
 
-## 7. The 50-move rule — not followed
+## 7. The 50-move rule: followed, with no limit as a calibration
 
-**The designer's statement.** The program does not follow the 50-move rule or the 75-move rule. The designer has removed them from the program's chess, which
-makes the program simpler. Repetition draws are not affected: the hard core is a drawn equilibrium sustained by a repetition cycle.
+**The designer's statement (revised 29 November 2026).** The program follows the 50-move rule. The earlier statement here, that it did not,
+rested on a misunderstanding of the rule, which the designer had corrected in `boundary_board_states_batch_composition.md` §1.14, item 7: the
+rule counts the move chain within an irreversible segmented boundary, and not from the initial position. No limit is kept as a calibration
+choice, so whether the rule applies is variable. No limit would be like the requirement of exhaustive coverage that Syzygy has. Repetition
+draws are separate and are not affected: the hard core is a drawn equilibrium sustained by a repetition cycle.
 
-The earlier concern, that the rule could make a position unreachable because the moves that reach it force a draw first, no longer
-arises.
+**How the rule fits the segments (put by the session, accepted by the designer).**
+
+- The count restarts at each capture or pawn move, which are irreversible moves that cross into another segment. The rule is therefore a
+  limit on the move chain inside a segmented unit: 50 moves by each player, which is 100 plies, and a mate on the last ply is still a mate.
+- A line that needs more than that from a count of zero is a draw under the rule, and upstream is built on that, back to front.
+- Where priors hold d, the check needs the distance to the next capture, pawn move or mate. Moves are chosen by that distance, and not by the
+  shortest total route to mate, since the two can differ.
+- An entry holds at play when the count already reached plus that distance is at most 100 plies. The count is known in the game and is not
+  stored.
+- Positions with and without castling rights are different segments with different priors. A move that only gives up castling rights changes
+  the segment without restarting the count, so the same check applies there, and building upstream of such a move counts the plies already
+  spent.
 
 **What it means for Syzygy values.** `probe_wdl` returns five values: `-2` (unconditional loss), `-1` (**blessed loss**, mate forceable
 but the 50-move rule saves the mover), `0` (draw), `1` (**cursed win**, mate forceable but the 50-move rule would turn it into a draw)
-and `2` (unconditional win). The unconditional values hold assuming a fresh 50-move counter. Since the program does not follow the rule,
-a cursed win is a win and a blessed loss is a loss, so the values are collapsed: `-2` and `-1` are losses, `1` and `2` are wins, and
-`0` is the draw. This is the program's own value and not an approximation. §6's code implements the collapse through its `<= -1` and
-`>= 1` thresholds, and the engine of this project tracks no move history or halfmove clock.
+and `2` (unconditional win). The values assume a fresh 50-move counter. Where the rule is followed, `-1` and `1` are draws. Under no limit
+the values are collapsed: `-2` and `-1` are losses, `1` and `2` are wins, and `0` is the draw. The code of §6 implements the no-limit
+collapse through its `<= -1` and `>= 1` thresholds and tracks no move history or halfmove clock. It has not been changed. Results recorded
+from values collapsed in this way were obtained under no limit.
+
+**Not decided.** Whether a position that is drawn only because of the count is a boundary board state. The hard core is not changed.
 
 ---
 
@@ -921,8 +936,9 @@ a cursed win is a win and a blessed loss is a loss, so the values are collapsed:
 
 Exactly four position-level drawing mechanisms exist under standard chess rules:
 **stalemate**, **insufficient material**, **repetition** (threefold, claimable,
-or fivefold, automatic), and the **50/75-move rule**. The program follows the
-first three and does not follow the 50/75-move rule (§7).
+or fivefold, automatic), and the **50/75-move rule**. The program follows all
+four, with no limit on the move count kept as a calibration choice (§7, revised
+29 November 2026).
 Insufficient material is already the real, narrow ceiling exclusion (§4d).
 Stalemate is the one mechanism needing real care: stalemate as the *realization*
 of a boundary state's drawing branch (the non-losing move leaves the *opponent*

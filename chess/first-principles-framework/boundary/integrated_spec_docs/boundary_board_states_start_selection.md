@@ -122,8 +122,9 @@ are created under optimal constraints: the moves chosen are the optimal ones.
 material, that is a provable equilibrium of reduction to insufficient material and not a choice of stalemate, since optimality is
 what matters here.
 
-**The 50-move rule (a statement).** It is not followed. The designer has removed it from the program, which makes the program simpler.
-It is not a cutoff at the anchor or at any other stage.
+**The 50-move rule (a statement, revised 29 November 2026).** It is followed, with no limit as a calibration choice
+(`boundary_board_states.md` §7). The earlier statement here, that it is not followed, rested on a misunderstanding of the rule. The
+procedure here was written under no limit.
 
 **The primitives afterwards (a statement).** The primitive compositional analysis is not part of the enumeration. It is done post hoc,
 from the population of certified local boundary board state positions obtained by exhaustive coverage of Syzygy. The primitive calculations
@@ -173,7 +174,7 @@ Then the process is automated and the primitives are matched.
    reflection (files a and h exchanged, b and g, c and f, d and e, with the ranks unchanged). The up-down reflection and the rotations change the race to
    promotion and do not apply. A castling right removes the left-right reflection. The pawn and castling cases are this file's reading and have not been run.
 4. **Take the tablebase value** of each representative by its sign: win, draw or loss for the side to move. Cursed and blessed values
-   count as wins and losses, because the 50-move rule is not followed. Check coverage: every legal position has a value.
+   count as draws where the 50-move rule is followed, and as wins and losses under no limit (`boundary_board_states.md` §7). Check coverage: every legal position has a value.
 5. **Check the table against an independent move generator.** Derive each position's value from the values of its children and compare
    (checkmate and stalemate where there are no legal moves). An inconsistency means an error in the move
    generator, the symmetry fold or the reading of the table. A sample is also compared with a second tablebase reader.
@@ -894,12 +895,11 @@ it, since the progression of a rule set for a reachable family, as an addition t
   that need not lead to the initial position. The global closure claim (the programme's closure and its failure condition, a certified
   route out) is about the region anchored at the initial position. A closed local region is a finding of its own, with no failure
   condition attached, and an unclosed one is a family with a certified decisive route out. The two are kept apart in the record.
-- **The 50-move rule is not followed.** Syzygy's win, draw and loss values include the rule as cursed wins and blessed losses. The program's
-  game has no such rule, so reading a cursed win as a win and a blessed loss as a loss is the program's own value and not an approximation.
-  The 75-move rule is removed with it (the designer); repetition draws are not affected. A
-  draw in the program's game is also a draw in standard chess, because the rule only adds draws: a line that loses in standard chess ends
-  in mate and loses in the program's game too. A win in the program's game need not be a win in standard chess. This is a reading,
-  offered for correction.
+- **The 50-move rule is followed, with no limit as a calibration choice** (`boundary_board_states.md` §7, revised 29 November 2026).
+  Syzygy's win, draw and loss values include the rule as cursed wins and blessed losses. Under no limit, reading a cursed win as a win and a
+  blessed loss as a loss is that calibration's own value and not an approximation. Repetition draws are not affected. A draw under no limit is
+  also a draw in standard chess, because the rule only adds draws: a line that loses in standard chess ends in mate and loses without the rule
+  too. A win under no limit need not be a win in standard chess. This is a reading, offered for correction.
 - **The list of global states and the localized regions.** With the statement of the whole, the survey's list of global states is read as
   the rim of the global choice region, and the localized choice regions are the disjoint pockets in the forced space. A reachable family
   that links to the initial position under optimal backtracing is therefore a family on the rim of the global region, and a family that

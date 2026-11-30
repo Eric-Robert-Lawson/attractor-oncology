@@ -241,6 +241,8 @@ families; §7 calibration), `boundary_board_state_primitive_catalog.md` (§8.9 t
 1. The 50-move rule dependency can be a foundational rule for reasoning, to create several fronts of the program that have global rules. An
    example: the global sum of the segmented dependency unit move chain cannot exceed 50, otherwise it is a draw.
 2. The main program cannot have this global rule, for finding true optimality. The 50-move rule is good for optimizing for normal chess.
+   (29 November 2026: see item 7 and `boundary_board_states.md` §7. The program follows the rule as a limit inside a segment, with no limit
+   as a calibration choice.)
 3. Importing certificates is a concern that can be addressed depending on whether it is chosen to matter in the first place.
 4. The ordering runs one way. This is a deliberate architectural choice, made from the beginning of the definition of the use of irreversible
    segmented boundaries as a formality.
@@ -395,7 +397,8 @@ families; §7 calibration), `boundary_board_state_primitive_catalog.md` (§8.9 t
     by each player have been completed without either, and the game is drawn without a claim at 75. In the program's terms that is a limit on
     the move chain inside one segmented dependency unit, restarted by each crossing of an irreversible boundary, as the designer's correction
     (§1.14, item 7) says. The game as a whole is not bounded by it. A front that adopts the rule certifies under it, so its certificates are
-    certificates under that front's rule and not under the main program's, which has no such rule (`boundary_board_states.md` §7).
+    certificates under that front's rule. Revised 29 November 2026: the program follows the rule, with no limit as a calibration choice
+    (`boundary_board_states.md` §7), and a certificate is read under the choice it was made with.
 28. **The rule against a d cap: the unit, and the result.** In this file d counts plies (§1.11, item 9; a d of 5 leaves the winning side at most 3
     moves). The rule's 50 and 75 are moves by each player, which is 100 and 150 plies, so the matching cap is a d of 100 or 150 and not 50 or
     75. The two also differ in what they say of a line beyond the limit. With a d cap and no rule, a win that needs more plies than the cap is

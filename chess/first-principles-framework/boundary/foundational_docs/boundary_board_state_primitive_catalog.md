@@ -1229,7 +1229,7 @@ The second is checked against the tablebases where they reach.
   rook (kingside and queenside), the en passant flag, the side to move, and the position history that repetition uses. They are not at
   the layer of the primitives. Carrying them is a requirement of the architecture, because each is a genuine segmented dependency of
   irreversibility and is disjoint from the board and the side to move. A node of the pruned structure is therefore keyed by the board,
-  the side to move and the flags. The 50-move rule is not followed (`boundary_board_states.md` §7), so there is no move counter.
+  the side to move and the flags. The 50-move rule is followed, with no limit as a calibration choice (`boundary_board_states.md` §7). The move count is carried with the position in play and checked as that section states.
 - **The three primitives.** The capture and mating net (P-001), the coverage race (P-008) and the segmented and chained dependencies
   (P-003) are joint compatible and compositionally dependent. Any two need the third to compose a calculation that is not trivial. A king
   chasing a pawn to promotion is a simple calculation. Promotion composed with a race for coverage, while another primitive is held in
@@ -1288,7 +1288,7 @@ move pools differ and their outcomes may differ, and the repetition count treats
 | Repetition (9.2, 9.6.1) | The hard core, not a primitive. A cycle of positions. The position history is a metric. "The same position" is Article 9.2.3: the same player to move, the same pieces, the same possible moves, with castling rights and en passant possibility counted. Threefold repetition is a claim and fivefold is automatic. A cycle sustained without limit passes either count, so the program does not need to choose one | Designer; Laws 9.2, 9.2.3, 9.2.3.1, 9.2.3.2 and 9.6.1 for the definition and the counts; the last sentence is a reading |
 | Insufficient material | A composition of all three: occupancy and coverage, not the moves, decide whether the material can arrive in a coverage net that converts to a mating net anywhere on the board. If it cannot, the calculation is one that can never be reached. **Composed in §11.4.** The designer withdrew the assumption that sufficient material always allows a forced net, after the wrong-coloured bishop with a rook pawn was given as a drawn counter-example, and the shortcut is removed from the record. How the primitives compose in such cases is in §11.4 | Designer. The reading follows |
 | Dead position (1.5, 5.2.2) | Not a boundary board state position: no move can lose. A status DEAD: no sequence of legal moves reaches a net, certified by the closure over the reachable positions. It is the terminal draw that can realize a boundary board state upstream. See below | Designer |
-| The 50-move and 75-move rules | Not followed (`boundary_board_states.md` §7) | Designer |
+| The 50-move and 75-move rules | Followed, with no limit as a calibration choice (`boundary_board_states.md` §7). A limit on the move chain inside a segmented unit | Designer |
 | Draw by agreement, resignation, the clock, touch-move | Outside the position-level rule set. A boundary state does not consider them, and none of them is engaged under optimal play | Designer |
 
 **Insufficient material, a reading.** The rule tests whether any sequence of legal moves can compose a mating net at all. What the
@@ -1435,7 +1435,7 @@ position-level rule set.
 | 5.2.3 | Draw by agreement | Out of scope |
 | 9.1, 9.4, 9.5 | Draw offers and the procedure of claims | Out of scope |
 | 9.2, 9.2.3, 9.6.1 | Threefold and fivefold repetition; what "the same position" is | The hard core; metrics and the key |
-| 9.3, 9.6.2 | The 50-move and 75-move rules | Not followed |
+| 9.3, 9.6.2 | The 50-move and 75-move rules | Followed, with no limit as a calibration choice (`boundary_board_states.md` §7) |
 
 ### 11.6 What is open
 
@@ -1459,6 +1459,6 @@ position-level rule set.
 **The designer's:** the nesting of §7.1; the layering of §11.1; the flags as segmented dependencies of irreversibility that the position key must carry; the
 treatment of check, castling, en passant, promotion, stalemate, zugzwang, repetition and insufficient material in §11.2; the withdrawal
 of the sufficient-material assumption; the acceptance of the status DEAD; the resolution that a dead position is not a boundary board state position, that it can be the terminal draw of one upstream, and that a position in which only one side has a losing deviation is not one (revised 6 November 2026: it is not in the strict boundary, and it holds the status with one deviation flag unset); the classification of a route to a net as forced or a choice; the closure as the certificate; the exclusion of draw by agreement, resignation, the clock and
-touch-move; and the removal of the 50-move rule. **This file's:** the Laws walk of §11.5, the composition of §11.4, the two worked examples as
+touch-move; and the removal of the 50-move rule (withdrawn on 29 November 2026, `boundary_board_states.md` §7). **This file's:** the Laws walk of §11.5, the composition of §11.4, the two worked examples as
 written, and the derivation of §11.4. The designer confirmed the lifecycle of the flags and the obligation to move. **The Laws':** the castling coverage condition on the king's squares only
 (3.8.2.2; the designer's statement named more squares), attack independent of legality, the pawn conditions, the repetition definition and counts, and the definition of an illegal position. The designer confirmed that repetition does not cut a path in the dead test.

@@ -37,8 +37,9 @@ generalization is marked as this file's reading and is offered for correction.
   tested against the table where it gives exhaustive coverage, and applied and refined progressively by the programme where it does not
   (start-selection §2a, "The primitives afterwards"). Primitive compositional analysis is done after the fact, from the population of certified local boundary board
   state positions obtained by exhaustive coverage from Syzygy.
-- **The 50-move rule is not followed.** The designer has removed it from the program, which makes the program simpler. No stage of
-  the process uses it, and it is not a cutoff at the anchor or anywhere else.
+- **The 50-move rule is followed, with no limit as a calibration choice** (`boundary_board_states.md` §7, revised 29 November
+  2026). The earlier statement here, that it is not followed, rested on a misunderstanding of the rule. The process here was written under
+  no limit.
 - **How a draw is realized.** The draws are categorized by whether the paths draw by stalemate, by insufficient material, or
   cyclically. Where the verified best move from the tablebase is to reduce to insufficient material, that is a provable equilibrium
   of reduction to insufficient material, rather than a stalemate choice, since optimality is the concern.
@@ -83,7 +84,7 @@ small enough to be held completely, the tablebase is the complete solution of th
    with the segment. The pawn and castling cases are this file's reading,
    and have not been run.
 3. **Probe the value of every representative.** Win, draw or loss for the side to move, taken by sign. A cursed win or a blessed loss
-   counts as a win or a loss, since the 50-move rule is not followed (§1).
+   counts as a draw where the 50-move rule is followed, and as a win or a loss under no limit (§1).
 4. **Classify every legal move of every drawn position, under optimal play.** A move that loses is a deviation, certified by the
    table, and is counted and not followed. A move that keeps the draw is an optimal move, and is either a move that stays in the
    material, which is an edge of the graph of §5, or a capture that leaves the material, whose value is read from the lower
@@ -147,7 +148,7 @@ boundary under optimal play share its equilibrium.
 - **A test of the automation.** On every material where the tablebase has the answer, the pruning mechanism's verdicts can be
   compared with the tables position by position, so the automation can be checked before it is trusted on materials the tables do
   not reach.
-- **The 50-move rule** does not enter at any stage (§1).
+- **The 50-move rule** enters where the values are read, unless the calibration is no limit (§1).
 
 ## 7. The order of work
 

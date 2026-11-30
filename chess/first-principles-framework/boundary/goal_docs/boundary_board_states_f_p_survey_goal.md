@@ -32,7 +32,7 @@
     - The mates are found and distances computed back from them, checked against Syzygy.
     - Board states are taken back to front, nearest mate first, and the engine is asked with the priors built so far.
     - Where its move is optimal, no prior is added. Where it is slower, a prior is built. Where Black can hold the draw and its move gives it up, a prior is built for Black, its destination being the condition that holds the draw, and the passes continue.
-    - Board states are then asked again with the full set, both sides, since a later prior can change an earlier answer. Passes repeat until one adds nothing, which is closure.
+    - Board states are asked again, both sides, only where their last search reached a board state that has since gained a prior (statement 26). Closure is when none is left.
     - On a board state that has a prior, the engine plays the prior's move. In its search from other board states, a prior it reaches counts as a known win (goals general statements 7 and 17).
     - A prior holds the board state number; the destination, which is the mate its line ends in; the child, which is the next White to move board state on one optimal line, and from which the move is read; and d, the depth limit it was certified under. Where White's move is mate, there is no next White to move board state, and the child is the destination.
     - The child follows the longest optimal line, with the opponent playing optimally. Where more than one reply does so, it takes one that no other prior already links to, where possible, to extend coverage (exact check goal statement 8).
@@ -41,6 +41,7 @@
     - It does not cover play with the engine's memory of a real game, or a comparison of storage size.
 24. **What judges a move can be replaced.** (30 November 2026) The designer states that surveying against Syzygy, with or without existing priors, differs from surveying where there is no Syzygy coverage to reference. There the survey informs and constructs on the certainty that can be achieved within the pruned proof tree approach, which derives certainty without being fully dependent on Syzygy ground truth, and builds on existing priors cumulatively. It is the extension of this process for when Syzygy is not available, or he does not want to use it, to construct priors. He will continue specifying it after the survey. It is the next step, and it is not in the current scope or implemented.
 25. **The survey is applied agnostically.** (30 November 2026) The designer states that the approach is to be built so that it can be applied agnostically and is not entirely dependent on piece specifics. A bound such as how far a trial run goes is a configuration knob.
+26. **The survey is scoped by the priors it builds.** (30 November 2026) The designer states that constructed priors are to be used to avoid repeated work and to scope the survey continuously, so that uncertainty is found efficiently. This was what he had in mind from the start.
 
 ---
 
@@ -91,4 +92,4 @@ The pruned proof tree approach as what judges a move is to be specified after th
 
 ## 4. Provenance
 
-The statements of §1 are the designer's, of 27 November 2026, except items 10 to 12, of 28 November 2026, items 13 to 22, of 29 November 2026, and items 23 to 25, of 30 November 2026. Item 23 records a plan put by the session, which the designer accepted. Items 1 to 7 were first recorded in the goal work file, as its items 19 to 22 and 24 to 26, and were moved here at the designer's direction. Item 8 is also in the goal work file, as its item 27. Item 9 was added the same day. Construction file statements 20, 21 and 26 hold the fixed window of proof size and its reset at chaining points.
+The statements of §1 are the designer's, of 27 November 2026, except items 10 to 12, of 28 November 2026, items 13 to 22, of 29 November 2026, and items 23 to 26, of 30 November 2026. Item 23 records a plan put by the session, which the designer accepted. Items 1 to 7 were first recorded in the goal work file, as its items 19 to 22 and 24 to 26, and were moved here at the designer's direction. Item 8 is also in the goal work file, as its item 27. Item 9 was added the same day. Construction file statements 20, 21 and 26 hold the fixed window of proof size and its reset at chaining points.

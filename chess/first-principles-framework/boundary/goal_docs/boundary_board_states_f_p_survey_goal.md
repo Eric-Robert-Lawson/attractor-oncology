@@ -46,6 +46,7 @@ Listed by the session, to resolve with the designer.
 - What numbering saves over a packed board state, and what it costs to compute (not measured; statement 14).
 - Where a destination lies downstream, whether d counts to the capture or to the final condition (goals general statement 23).
 - Whether win and draw ever need telling apart where a goal looks ahead instead of following: a search that stops on an entry, or a check of the other side's priors (goals general statements 24 and 28). A goal that needs it adds it.
+- Building looks ahead, so win and draw must be known there, in working data and not in the priors. Whether building needs only the next boundaries down is not shown.
 
 Two technical points, put by the session and confirmed by the designer:
 

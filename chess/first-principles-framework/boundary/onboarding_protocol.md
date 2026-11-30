@@ -27,6 +27,7 @@ Each of these was corrected by the designer, and they are listed so that they ar
 - Options were framed as a choice between two when he wanted both.
 - A goal was built when he had asked to understand the basis.
 - Documents were searched for citations and not read.
+- d was used as a distance, in the 50-move work of 29 November 2026. d is the depth limit a board state was certified under (construction file, item 28), and the child field is the link to the next board state. A distance has to be found by resolving the path. Check item 28 before any statement uses d.
 - A model was built on top of his statements and passed to a new session as if it were his. It was labelled as the session's own, and it still cost him time to find out what it was.
 - Differences between earlier documents and newer items were listed as conflicts, after he had explained that they are integrated specification changes.
 - The session said it was waiting on him to say which of its own additions to prune, which handed him exactly the parsing he cannot do.
@@ -107,7 +108,7 @@ These are integrated specification changes in a cumulative protective belt. They
 5. Start selection §2g describes dependency over segments. Item 86 has the same priors serving a segment and its counterpart. How §2g reads with that has not been checked.
 6. Batch composition records one predominant branch among equal routes, and calibration §1 item 11 has equally optimal alternatives as an open front. Items 78 and 89 concern the chosen condition and the equals.
 7. The clean-up certification in batch composition (§1.9 items 6 and 9, §2 items 15 and 25), and the check in item 89. He has left open how they relate.
-8. d is plies to a terminal in the main document, and d is the plies to the first irreversible event of its segment in d-depth applications §2 reading 4. Item 82 gives what d denotes and says the schema of the d-depth field is not a hard core.
+8. Revised 29 November 2026: d is a certification limit and not a distance (construction file, item 28). The main document's d-depth statement and d-depth applications §2 reading 4, which gave d as plies to a terminal or to an irreversible event, were corrected at his direction. Item 82 says the schema of the d-depth field is not a hard core.
 9. Item 9 (the priors are never forced to zero) and item 81 (what cannot be certified is not added).
 10. Item 83 says "mirroring on the rank axis", and start selection §3 says the left-right reflection with files exchanged. He has not stated which is meant.
 11. Engine integration reading 20 has a baseline P that keeps every line. Item 81 governs, and the baseline is withdrawn in the construction file.

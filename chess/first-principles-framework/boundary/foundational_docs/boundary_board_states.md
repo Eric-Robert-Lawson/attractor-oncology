@@ -125,7 +125,9 @@ This file is the construction pipeline and the record of the idea: what a bounda
 >   covering piece calculably allows one of the two to be captured. The question is then whether a route through captures and coverage
 >   exists that equalizes the equilibrium, for instance with a check or better placement.
 > - **The d-depth metric (the designer's statement, 16 November 2026).** The d-depth metric is stored in one header, of the form
->   [d][index][symmetry condition]. d is the number of plies to the terminal condition. The index points into the legend file of the
+>   [d][index][symmetry condition]. d is the depth limit under which the board state's certainty was certified, and
+>   not a distance (revised 29 November 2026; construction file, item 28). The link to the next certified board state is the child field.
+>   The index points into the legend file of the
 >   irreversible segmented boundary, which is a file of its own and not the README. That file enumerates the board states that satisfy the
 >   terminal conditions of the segment: for a mate, the terminal mating condition; for a capture, the board state after the capture; for a
 >   pawn push, the pawn condition. The entry the index points to gives the condition type. Each state is stored once per symmetry class.
@@ -913,10 +915,9 @@ draws are separate and are not affected: the hard core is a drawn equilibrium su
 - The count restarts at each capture or pawn move, which are irreversible moves that cross into another segment. The rule is therefore a
   limit on the move chain inside a segmented unit: 50 moves by each player, which is 100 plies, and a mate on the last ply is still a mate.
 - A line that needs more than that from a count of zero is a draw under the rule, and upstream is built on that, back to front.
-- Where priors hold d, the check needs the distance to the next capture, pawn move or mate. Moves are chosen by that distance, and not by the
-  shortest total route to mate, since the two can differ.
-- An entry holds at play when the count already reached plus that distance is at most 100 plies. The count is known in the game and is not
-  stored.
+- The check does not use d. The path to the next capture, pawn move or mate is resolved and its plies counted, which is added work. The
+  count must hold against every reply. Moves are chosen by those plies, not by the shortest total route to mate.
+- An entry holds when the count already reached plus those plies is at most 100. The count is known in the game and is not stored.
 - Positions with and without castling rights are different segments with different priors. A move that only gives up castling rights changes
   the segment without restarting the count, so the same check applies there, and building upstream of such a move counts the plies already
   spent.

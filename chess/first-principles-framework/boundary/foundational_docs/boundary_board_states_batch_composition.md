@@ -404,7 +404,7 @@ families; §7 calibration), `boundary_board_state_primitive_catalog.md` (§8.9 t
     75. The two also differ in what they say of a line beyond the limit. With a d cap and no rule, a win that needs more plies than the cap is
     unknown, since nothing certifies it. With the rule, the same line is a certified draw, because the side that is losing can hold by running
     out the count. A d cap therefore prunes the work and leaves the status open, and the rule changes the status. Both keep the very long
-    lines out of the store.
+    lines out of the store. Revised 29 November 2026: d is a certification limit and not a distance (construction file, item 28). A cap on d is not the 50-move count.
 29. **Two ways of using the program (superseded in part by §1.15, item 6).** An earlier reading of §1.14, item 10, took fetching to be the
     use of certified data up to the d that the window holds, and the frontier to be work that extends certification where none exists. The
     designer's statement of §1.15, item 6, defines the frontier mode differently: as the full fetch of given segments, with fetch mode as the
@@ -429,7 +429,7 @@ families; §7 calibration), `boundary_board_state_primitive_catalog.md` (§8.9 t
     3. **The README of the segmented boundary** describes the legend file and the transformation symbols, and declares for each type: whether the
        terminal ends the game inside the segment or enters a lower segment; the segment entered; the status of the entry (certified to a stated
        scope and by a stated source, conditional, or likely forced and not yet certified); and what d counts to. A README declares and does not
-       certify. "Likely forced" is a progress point and never a certificate (item 13).
+       certify. "Likely forced" is a progress point and never a certificate (item 13). Revised 29 November 2026: d is a certification limit and not a distance (construction file, item 28). A cap on d is not the 50-move count.
     4. **An entry that returns the position to a boundary board state classification** is an edge of the choice region and is recorded there,
        and it is not a terminal of the forced region (item 12).
     5. **Which terminal is recorded when several are reachable** is the designer's predominant-branch statement. The rule used to pick it, such

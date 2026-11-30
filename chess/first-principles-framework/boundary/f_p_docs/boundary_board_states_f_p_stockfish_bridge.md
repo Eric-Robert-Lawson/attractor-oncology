@@ -146,7 +146,7 @@ Listed by the session. None of these is decided.
 ## 4. Held elsewhere
 
 - Construction file, item 99: the bridge, which itself fixes nothing.
-- Goals general file: statement 16 (an engine's integration of priors is an integrated specification), 17 (the bridge as the preferred choice), 18 (the search between anchoring points, where whether a prior ends the search is the goal's decision), 19 (the cost of using priors), 20 (every prior as an opportunity cost), 21 (fixed depth, coverage spread across the boundary), 22 (direction from a smaller d), 23 (a prior points only within its own boundary), 24 (each side's priors record its forced wins, and both sides use both), 25 (draws are left unresolved unless certified as draws), 26 (using priors and progressing them have different costs and tolerances).
+- Goals general file: statement 16 (an engine's integration of priors is an integrated specification), 17 (the bridge as the preferred choice), 18 (the search between anchoring points, where whether a prior ends the search is the goal's decision), 19 (the cost of using priors), 20 (every prior as an opportunity cost), 21 (fixed depth, coverage spread across the boundary), 22 (direction from a smaller d), 23 (a destination can lie in a downstream boundary), 24 (each side's priors record its forced wins, and both sides use both), 25 (draws are left unresolved unless certified as draws), 26 (using priors and progressing them have different costs and tolerances).
 - Goal work file, statement 28: feeding the priors back into the evaluator through a bridge.
 - Empirical record, §2 item 3: the engine slot in the code as it stood on 28 November 2026.
 

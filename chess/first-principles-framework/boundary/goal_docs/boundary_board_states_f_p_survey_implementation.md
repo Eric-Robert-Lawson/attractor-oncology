@@ -1,0 +1,427 @@
+# F Goal: The Survey, Code Implementation
+
+**Status.** Begun on 30 November 2026 at the designer's direction, as the file the code implementation accumulates in. The plan in it is under review. Nothing in it is approved for coding, and no code has been written from it. Stages are judged one at a time (§6). It is a companion to `boundary_board_states_f_p_survey_goal.md` and `boundary_board_states_f_p_survey_empirical_record.md`. It changes neither, adds no primitive and does not touch the hard core.
+
+**Naming.** This file names the engine, Stockfish 19, and the pieces of the example, because it is the implementation of that example in that engine.
+
+**Marks.**
+- **[spec]** the designer's statement, cited.
+- **[agreed]** the session's proposal that the designer agreed to.
+- **[C1], [C2]** and so on: the session's choices, listed in §7, not yet confirmed.
+- **[source]** read from the engine source and not run.
+- **[left open]** deliberately left open as integrated specification. Not a blocker.
+
+Citations: "survey" is the survey goal file, "record" the survey empirical record, "goals general" the goals general file, "construction" the construction file, "cost model" the cost model file, "exact check" the exact check goal file, "engine integration" the engine integration file.
+
+---
+
+## 0. How this file is used
+
+The session's proposal, for the designer to correct.
+
+1. The designer's statements stay in the goal files and the record. This file holds how the code is to carry them out.
+2. The plan follows the six steps of record §0. Each step gives the general case, how it reduces in KRvK, what the code does, and what shows it works.
+3. A choice stays marked until the designer confirms it. It is then marked agreed.
+4. Code is written only for what the designer has approved, one stage at a time (§6).
+
+---
+
+## 1. What gets written
+
+New files in their own folder, `src/goals/priors/` [C1], run through the bridge. No change to the engine or the bridge is expected [source].
+
+| File | Holds | Steps |
+|---|---|---|
+| `boundary.h` | The boundary configuration, board state numbers, folding. No piece specifics | 1 |
+| `conditions.h` | The numbered condition list, nets as programmable attributes, spigot and inverse | 2, 3 |
+| `krvk.h` | The only file particular to KRvK: its configuration and net composition | 1 to 3 |
+| `walk.h` | The walk back from the conditions | 4 |
+| `priors.h` | The entry, the store, fetch counting, child trails | 5 |
+| `certify.h` | The certification check, the combining of parts and the certification catalog | 5 |
+| `engine_runs.h` | What the goal does with priors during a search. Progression and use share it, so progression measures what use does | 5, 6 |
+| `survey.h` | The progression pass: baseline, measuring, changes to the arrangement, reports | 4, 5 |
+| `krvk.cpp` | The master goal file for progression, with its settings | 1 to 5 |
+| `krvk_use.cpp` | The master goal file for use. It loads the finished priors and cannot reach the check, the catalog, the working distances or Syzygy [C25] | 6 |
+| `check.py` | An independent check outside the engine | all |
+
+The survey is applied agnostically of pieces, and bounds are configuration knobs [spec: survey 25]. The composition is fitted to each boundary [spec: survey 31].
+
+---
+
+## 2. Engine behaviour the plan relies on
+
+All [source], tag `sf_19` with the final bridge patch.
+
+1. The goal is not asked about the root on arrival. It is given the root when a search starts, where it can look up the prior there.
+2. The goal can end a line on arrival, in the main search and at the end of a line, with its own value. What value reaching a prior is given is in step 5, under how play follows the child.
+3. Removed on 30 November 2026. The child is read from the tree of the certification check.
+4. The shortcuts found that leave a reply unsearched or search it less deeply can be switched off by the goal, except mate distance pruning and the ordinary cut-off of item 7.
+5. The engine's own table probe is off when its probe limit is zero. The goal can still read the tables to check.
+6. The engine's draw check covers the 50-move rule and repetition, and not insufficient material.
+7. The search stops trying moves at a board state once one reaches the upper value it was given, and the goal cannot switch this off. Its search therefore does not give complete branches.
+
+---
+
+## 3. What a prior holds
+
+| Field | Bits in KRvK | Mark |
+|---|---|---|
+| Its own board state number, folded, with the side to move | 16 | [C2]. How a key is written is deliberately variable [spec: survey 34] |
+| d | from the certification limits that occur | [spec: survey 32; construction 28; record reading 2] |
+| Condition number | 9 | [spec: survey 27, 32]. The list holds 284 |
+| Child, a full board state number in the representative's orientation | 18 | [spec: survey 17, 32] |
+
+43 bits and the bits for d. The code derives the sizes from the counts and the limits and does not fix them [spec: survey 30].
+
+- **d** is the certification depth that is checked to determine the optimal move, and the optimality of the child is based on it. It has nothing to do with the distance between the child and the board state, and it is not the engine's search depth. The certification check sets it, as the depth checked from that board state [spec: record reading 2; construction 28]. Optimality that requires certification outside that depth is expected, and this is what the limit denotes [spec: certification protocol, item 4]. It is tracked because a deeper check may show another choice better, which changes the child and the depth it is certified under [spec: survey 49]. Direction is not taken from d [spec: record reading 2].
+- **Child:** the next prior on the line on which the defending side plays optimally, or the mate itself [spec: survey 17, 48]. A change to the arrangement of priors can change the child of other priors [C26].
+- **Condition:** what the child trail ends at [spec: survey 17, 32]. For a side that can win, a mate. For a side that cannot, a forced draw with a destination, kept where it is not reached natively [spec: goals general 27].
+- **Both sides** can hold priors. Each side's priors record its forced wins, forced losses are not recorded, and both sides use both [spec: record statement 18; goals general 24].
+
+---
+
+## 4. The six steps
+
+### The loop
+
+How the steps connect. Steps 1 to 3 give the conditions.
+
+```
+Conditions (mates, stalemates, exits)
+   |  walk back, nearest first (distances only judge moves)
+   v
+MEASURE: the engine at t with the priors so far  <------------+
+   |  covered: nothing to do                                 |
+   |  otherwise:                                             |
+   v                                                         |
+CERTIFY: every move walked to the limit d                    |
+   |  lines end at a condition, a prior, an earlier          |
+   |  certification, or the limit (uncertain)                |
+   v                                                         |
+CATALOG: what every branch showed, partial or full,          |
+   |  combined, proven again by regenerating                 |
+   v                                                         |
+PHASE 1: add priors until there is full coverage ------------+
+   |
+   v
+PHASE 2: holding full coverage, re-evaluate every prior
+         (move, replace, remove, add), measure, repeat
+
+All of this is progression. Then use: the finished priors only.
+```
+
+### Step 1. The boundary
+
+- **General:** what irreversible moves have fixed, such as material, pawn squares and castling rights. It is the first integrated specification [spec: survey 36].
+- **KRvK:** king and rook against king, no pawns, no castling rights.
+- **Code:** a configuration the goal reads [C4]. Numbering, the allowed folding and which moves leave the boundary follow from it. KRvK folds by eight symmetries [spec: survey 17].
+- **Shows it works:** every number converts back to its board state, and folding and unfolding agree.
+
+### Step 2. Conditions
+
+- **General:** terminal mates and stalemates, and every irreversible move out of the boundary, in one numbered list [spec: survey 27, 36]. A pawn move is an exit like any other. The board state before each optimal exit is held, and a condition the rules show, such as mate, is not [spec: goals general 28].
+- **KRvK:** 216 mates and 68 stalemates over every orientation. The rook capture is not generated, since the rules already decide it [spec: record statement 11]. In general, an exit needs no entry where the rules or the engine alone judge it [spec: goals general 28].
+- **Code:** one list, with the index of a condition as its number [spec: survey 27].
+- **Shows it works:** 216 and 68, each verified as mate or stalemate by the engine.
+
+### Step 3. Generation and the spigot function
+
+- **General:** generation and the spigot function are composed together, with nets as programmable attributes of the conditions, and the structure of the generation is the addressing [spec: survey 28, 35, 40]. Specific regions can be generated [spec: survey 42]. The conditions can be held off the window and fetched part-wise [spec: survey 45, 47].
+- **KRvK:** one region for each net type and defending king square [C5]. Everything is held in the window, said to be, and fetches are counted [spec: record statement 10].
+- **Code:** counts for each region give the spigot function without producing the list. The inverse finds the region and confirms by the other direction.
+- **Shows it works:** every number survives the round trip. The size of the generator is measured against the entries it replaces [spec: survey 29].
+
+### Step 4. The walk back
+
+- **General:** the work goes back from the conditions [spec: survey 27]. What lies past an exit is already resolved downstream [spec: survey 2; goals general 29], and the walk starts from those exits as well as from mates.
+- **KRvK:** the walk for White's wins starts at the mates.
+  - Layer 1 is the board states with White to move that have a move into a mate.
+  - A board state with Black to move joins when every reply is already resolved.
+  - The board states with a White move into it, not yet reached, form the next layer.
+- **Code:** only reversible moves are stepped backward, since an irreversible one is an exit. The engine cannot step backward from an arbitrary board state, so the goal does it and confirms each step by playing it forward in the engine [C6].
+- **Both sides:** the side with only the king cannot win. Its move is judged by whether it keeps the draw, which the same working data shows. Draws with no destination are left unresolved [spec: goals general 27].
+- **Working data:** the layer is the distance, used only to judge moves. It is not d and is not stored in priors.
+- **Shows it works:** all 21,959 folded board states with White to move are reached [spec: survey 17, 44], the longest at 31 plies, in agreement with Syzygy.
+
+### Certification: the protocol
+
+This is for certification. It serves steps 5 and 6.
+
+**As the designer states it** (review of 30 November 2026, kept close to his words; record statement 15 and exact check statement 30 hold it closer, and are the reference)
+
+1. Where the engine chooses a sub-optimal move, a proof tree from that board state, exhaustively covered within the d-depth limit, resolves the optimal move, with closure and certainty of optimality.
+2. That proof tree also gives the proof tree for all its deviations.
+3. The tree covers radially to the d-depth limit, and may or may not cover existing priors.
+4. Optimality can be certified within the limit while some branches remain uncertain. Optimality that requires certification outside the limit is expected. This is what the d-depth limit denotes.
+5. By expanding the limit, finding proven optimal routes within it and chaining them, the overlaid proof trees compose into an understanding of coverage.
+6. Partial certifications from board states at various depths can be combined with others to give full certification.
+7. Certifications can be depended on, and recorded as certifications that are proven by regenerating them.
+
+His earlier statements on the same: exact check 6 (partial certification), 10 (part-wise where the full tree does not fit) and 28 (trees regenerated from their inputs, with a catalog of inputs outside the priors' storage), and goal work file §3 reading 1, which reads exact check 24 to 26, not in the surviving copy. These predate the bridge and give general ideas.
+
+**When a check is run**
+- A play at t is sub-optimal [item 1], which leaves that board state not covered.
+- Where it does not certify, the limit is expanded, up to the window [item 5; C16].
+- A prior is removed or moved: the certifications that ended on it are checked again [C19, C26].
+- To verify a recorded certification, and otherwise it is not repeated [goal work file §3 reading 1].
+
+**The check** [C17]
+- **General:** from the board state, every move of both sides is walked to the limit. None is skipped, including after one that works. A line ends at a condition, which is a terminal condition or an exit to an already certified downstream board state or one the rules decide, at a prior or a recorded certification, or at the limit, where it is uncertain.
+- **KRvK:** mate, stalemate, the rook capture, a certified board state, or the limit.
+- The engine's move generator makes the moves. Its evaluator does not enter. Its part is in play, which is what triggers a check.
+
+**What one check gives**
+- For the board state: the route shown within the limit with every reply covered, if there is one, and the branches left uncertain [items 1 and 4].
+- For every board state in the tree: the same, to the depth checked from it, which is less than the depth of the whole tree [item 2; C18].
+- Which existing priors the tree reached [item 3].
+
+**Certified within the limit, and full**
+- **Within the limit:** a route with every reply covered, and no better one that can be certified within the limit. Uncertain branches do not prevent it. A better one that needs more than the limit is expected [item 4], and a deeper check can revise the choice [spec: survey 49].
+- It is not accepted while a better resolution within the limit exists [spec: survey 22]. In KRvK the working distances check the code: a mate of no more plies than the limit that the check missed means the check is wrong, and a shorter one that needs more does not reject the certification [C22].
+- **Full:** the parts together show that no uncertain branch holds a better route [item 6].
+
+**Combining parts** [C20]
+
+Part-wise certification, and how it extends, is an integrated specification the designer has not fully worked out. It is left open on purpose and is not a blocker [left open; spec: the designer, 30 November 2026]. What a result records when only combined parts certify it, and which inputs regenerate it, belong to that process. The rules below are one choice and can be programmed differently.
+
+A part shows a mate within so many plies, or no mate within so many plies.
+
+| Side to move | Mate within n | No mate within n |
+|---|---|---|
+| The certifying side | One move reaches a board state shown mated within n - 1 | Every move reaches one shown not mated within n - 1 |
+| The defending side | Every reply reaches a board state shown to mate within n - 1 | One reply reaches one shown to have no mate within n - 1 |
+
+- Parts from any checks combine. Where two speak of one board state, the shortest mate shown and the longest "no mate within" shown are kept.
+- Certification is full where a mate within n and no mate within n - 1 are both shown. The certifying side, to move, mates in an odd number of plies, so none within an odd number is also none within the next.
+- An end with no mate, such as stalemate or the rook capture in KRvK, has no mate within any number.
+- The table is written for a mate. For a forced draw with a destination it is read with the draw's destination in place of the mate, and the sentence on odd numbers of plies does not carry over [C20].
+- **A small case** (the session's): a check of X shows no mate within 5 plies. Separate checks show that after one move of X, every reply reaches a board state that mates within 5. Together X mates in exactly 7 plies and that move is optimal. No single check went to 7.
+
+**The certification catalog** [C19]
+- It is kept outside the priors, which do not carry the derivation [spec: exact check 28; goal work file §3 reading 1].
+- A record holds the board state number, the depth checked from it, what was shown and by which move, the priors and records its lines ended on, and the settings of the run.
+- Which inputs are enough to regenerate a certification remains to be found [left open; spec: exact check 28]. It is part of the part-wise certification process. What a record holds here is one choice [C19].
+- Its size is reported apart from the priors.
+
+**d, where parts are combined.** Where a single check of a board state certifies it, d is the depth checked from it. Where only the combination of parts certifies it, as in the small case, what d it records belongs to the part-wise certification process [left open]. This does not block the build: priors are made from single checks, and the first build makes none from a result that only combined parts certify [C32].
+
+### Step 5. Priors, arranged
+
+The survey and the construction of priors are one pass [spec: survey 21]. All of it is progression.
+
+**What decides a prior** [spec: record statement 16]
+- Resolving the search between a board state and its child is a time cost of evaluating that board state. It is part of the balance, because the matter is fitting constraints.
+- What is costly to rederive depends on where the priors are placed and on the cost of bounding the search between them. What is decided is the orientation of the board state priors for the cost model.
+- A prior placed well, neither at the immediate neighbour nor at the far end of a proof tree, segments the work, so the child is reached without regenerating the whole tree.
+- Existing priors are evaluated for whether they would benefit from change, after full coverage is established [spec: cost model 19].
+
+**Earlier statements that bear on it** (the construction and engine integration ones were recorded before the bridge)
+- Keeping or omitting is decided by the cost to derive the certainty (construction 34).
+- For speed, distance is the proof size between two points of resolution, and not a count of moves (construction 37).
+- The fewest board states that close the gap are added (construction 33).
+- Reachable as a proof tree does not mean the engine resolves it at an effective speed (construction 38).
+- Removal always costs. What is not difficult to derive is removed and what is difficult is kept (engine integration 13).
+- A prior is judged relative to the others (goals general 19, 20).
+
+**Constraints, and what is minimized** [agreed: record statement 14; spec: cost model 19]
+- Full coverage and a time allowance for each board state are held. Storage is minimized.
+- The speed cost of a board state is the searched positions the engine needs to play it optimally with the current arrangement. This stands in for proof size [C23].
+
+**How play follows the child, and a deviation** [spec: record statement 17; survey 17, 32, 33, 48]
+- The child informs the next prior. Reaching it, the next child is that prior's child, sharing the same condition. This is progression along the child line, and it needs no number held in a prior.
+- The child line is the one on which the defending side plays optimally. A deviation departs from it, and resolves in fewer moves than the child to a prior already resolved that fulfills it [spec: survey 48]. It has left the line the condition belongs to, so it need not share that condition. From the prior it reaches, that prior's child and condition are followed.
+- Where the opponent plays sub-optimally, the search for the child enumerates what follows from the move chosen [spec: survey 48].
+- **Code:** the goal holds the current child as its target over the moves until it is reached [C27]. A line of the search can end at the target, or at another resolved prior of the same side, which is how a deviation resolves. A line that ends at either is given a winning value, or the draw for a drawing destination, and a sooner one is better by the search's own count of plies within that search. Nothing is stored for this and d is not used.
+- **Which prior is taken** [C31]. A prior holds no count of moves, so the goal cannot tell on sight whether the defending side has departed, or whether a prior it reaches fulfills the deviation. Two rules are built as a setting and both are measured:
+  - (a) Whatever the search forces soonest is taken, the child on a tie. This follows "fewer moves than the child". Where there was no deviation, a quicker prior can still pull play off the child line.
+  - (b) Another prior is taken only where the search does not force the child. This keeps to the child line. Where a deviation leaves the child forced but more slowly, it takes the slower way.
+- Under either rule, measuring shows where play is not optimal [C29, C30], and the arrangement of priors is what answers it.
+- From a board state that is not yet on a child trail, it takes up the prior its search reaches soonest [C28; bridge file, statement 13].
+- A step backward is a move that is not optimal, so measuring catches it. Each board state is measured both as a fresh start and as reached along child trails, including after the defending side departs from one [C29].
+
+**Baseline.** The engine is first surveyed with no priors at time t [spec: survey 1].
+
+**The two ways the engine is run**
+- **Play:** native, limited to t. The search runs between a prior and its child, and the condition informs direction [spec: survey 32, 33]. A prior reached ends the line [spec: bridge file, statement 11].
+- **Certification check:** the protocol above, to a limit of up to the window of W plies. It uses the engine's move generator and not its search [C17].
+
+Play is run from a count of zero with memory cleared, one thread, the engine's own table use off [spec: survey 19], in the representative's orientation with the move unfolded [spec: survey 17]. A check starts from a count of zero.
+
+**The rule for adding.** Every prior undergoes its own depth certification before it is added [spec: bridge file, statement 11; the designer, review of 30 November 2026]. Without a check covering that board state's own proof tree there is no prior and no d. That tree may be a branch of a larger check, to the depth checked from that board state [C18]. No child or d is taken from the working distances or from play.
+
+**What every prior satisfies**
+- Its child is on the line of best defence in the tree that certifies it, d is the depth checked from it, and the condition is the one its child trail leads to [spec: survey 32, 48].
+- A deviation resolves in fewer moves than the child, to a prior already certified that fulfills it, which need not share the condition [spec: survey 48], or to a board state the engine is certified to play correctly without one [spec: survey 1; goals general 7; confirmed by the designer, 30 November 2026].
+- Its move is not accepted while a better resolution within the limit exists [spec: survey 22]. One that needs certification outside the limit is expected [spec: certification protocol, item 4].
+- Of equal choices one is kept, and d is recorded so it can be rechecked [spec: survey 15, 49].
+
+**Covered.** A board state is covered when the engine, with the current priors, plays it optimally at the run's t [C30].
+
+**Phase 1, full coverage. Layers nearest first**
+1. **Measure.** Play each board state, for the side to move, with the current priors. For the winning side a move is optimal if it keeps the shortest distance, and a slower move is not resolved [spec: survey 22]. For the other side it is optimal if it keeps the draw where one is held. Record whether it is covered, the searched positions, and the priors its search reached.
+2. **Certify.** For each board state not covered, run the certification check, expanding the limit up to the window [C16]. Everything it shows goes into the catalog. Where it does not certify within the window, board states further down are checked first, and then it is run again [C8].
+3. **Candidates.** Board states throughout the tree are candidates, not only the one that failed. Each is certified by its own branch [C18, C21].
+4. **Add.** Of the candidates tried, add the one that brings the most board states to covered for each added bit [C24].
+5. **Follow through.** Derive affected children and conditions again, check again the certifications that leaned on what changed, and measure again the board states the change touches [C11, C26].
+6. **Repeat** until every board state that certifies within the window is covered, or no addition helps. What is left is recorded [C10].
+
+**Phase 2, orientation. Full coverage is held** [spec: cost model 19]
+1. For every prior, the existing ones as much as the new, try moving it, replacing it or removing it, and try additions.
+2. A change is kept only if full coverage holds within the allowance, and it takes fewer bits, or the same bits with fewer searched positions [C24].
+3. Follow through as in phase 1.
+4. Where a deeper check shows a better choice, the child and the depth it is certified under are revised [spec: survey 49; construction 26].
+5. Repeat until no change is kept. Each kept change alters what the other priors are worth, so all are open to trial again.
+
+**Shows it works:** every board state that certifies within the window is covered or is reported, what needs certification outside the window is reported as such, and every child trail ends at its condition.
+
+### Progression and use
+
+Two fronts with different costs and tolerances [spec: cost model 12, 17; goals general 26; survey 38, 46].
+
+| | Progression of a prior | Using a prior for play |
+|---|---|---|
+| Purpose | Find, certify and arrange priors | Make move decisions with the finished priors |
+| Direction | Back to front from the conditions | From the board state one is in |
+| Work | Checks, the catalog, combining, trying placements, measuring | The engine searching between the board state and the child |
+| Time | May be long, within what is allowed for progressing | Each evaluation fits its allowance |
+| Storage | Generated and fetched part-wise, so dependencies need not all fit | The priors needed now. Downstream ones are fetched when play crosses |
+| Goal | Changes constantly | One arrangement, an understood fixed depth and a compatible engine |
+
+- Progression is paid so that use fits its constraints. The allowance is a constraint of use, and progression arranges the priors until use meets it.
+- The measuring in step 5 runs the engine as use would. Its time is a progression cost.
+- The two costs are reported separately.
+
+### Step 6. Use
+
+- **General:** what play needs is fetched. Downstream priors need not be in the window. This is a different front from progression [spec: survey 38, 46; goals general 29].
+- **KRvK:** nothing downstream to fetch.
+- **Code:** its own goal file with only the finished priors, the generation and spigot needed to fetch them, and the engine [C25]. It certifies nothing, tries no placement and has nothing that tells it which move is optimal. It is run from every board state at t.
+- **Another machine** [spec: cost model 20; goals general 30, 31; survey 12]: t is coupled with the machine. Priors are tested again on the machine that hosts the engine, and may be adjusted for optimality there, which is phase 2 run on that machine. The settings and machine are recorded with each result. A certification walks every move, so more speed does not undo it. Coverage at t is confirmed again.
+- **Shows it works:** use cost (searched positions, fetches, bytes) reported apart from build cost. Whether its moves were optimal is judged afterwards, outside it.
+
+---
+
+## 5. Runs, settings and report
+
+| Setting | Values | Mark |
+|---|---|---|
+| Window W | 2, 4, 6, 8 plies | [spec: construction 20] |
+| Time t and allowance | 1,000, 10,000, 100,000 searched positions | Test values [C12] |
+| First run | W=4, t=10,000 | [C13] |
+| Limit x | not applied in KRvK | [C14] |
+
+The report for each run:
+- Priors, bytes against Syzygy, and generator size against what it replaces.
+- Searched positions and fetches, for progression and for use, kept apart.
+- For each board state of either side, whether it is covered and the searched positions it needs.
+- Changes tried and kept in each phase, and board states left uncovered.
+- Coverage, priors and searched positions under each of the two rules of C31.
+- What phase 2 changed in bytes, searched positions and certified depth.
+- Checks run, catalog records and bytes, certifications within the limit and full, and what was left uncertain.
+- Each deviation: board state number, move, thrown away or slower, distance before and after [spec: survey 18].
+- Once for the run: t, settings, build and machine [spec: survey 12].
+
+Priors and the catalog are saved after each pass so that a run can resume [C15].
+
+---
+
+## 6. Stages, and what the designer runs
+
+Each stage stops for the designer.
+
+| Stage | Covers | Expected | Waits on |
+|---|---|---|---|
+| A | Steps 1 to 3 | 216 and 68, every number round-trips, generator size | Approval, C1 and C4 to C5 |
+| B | Step 4, the certification check, the catalog and combining parts | 21,959 reached, agreement with Syzygy, a combined certification reproduced by regenerating its parts, checks per second | Approval, C6, C16 to C20, C22, C32 |
+| C | Baseline, then step 5 phase 1 and phase 2, short mates first as a trial, then all | Coverage by layer for both sides, priors and where they sit, the two rules of C31 compared | Approval, C23, C24, C26 to C31 |
+| D | Step 6, the runs of §5, and the test on the hosting machine | Use cost against progression cost | Stage C, C25 |
+
+Needed: the engine built with the final bridge patch and `goals=yes`, and `KRvK.rtbw` and `KRvK.rtbz` in one folder. The intended commands, to be confirmed when the files exist:
+
+```
+SF="$HOME/path/to/Stockfish"
+TB="$HOME/path/to/tables"
+cp -R goals/priors "$SF/src/goals/"
+cd "$SF/src"
+make goal GOAL=goals/priors/krvk.cpp goals=yes
+make goal GOAL=goals/priors/krvk_use.cpp goals=yes
+printf 'setoption name SyzygyPath value %s\nsetoption name GoalFile value goals/priors/krvk.so\nquit\n' "$TB" | caffeinate -i ./stockfish
+# use, after progression has saved the priors
+printf 'setoption name GoalFile value goals/priors/krvk_use.so\nquit\n' | caffeinate -i ./stockfish
+```
+
+A session can check building and logic with a made-up network. Move results mean something only on the designer's machine.
+
+---
+
+## 7. Choices awaiting the designer
+
+| Mark | Choice |
+|---|---|
+| C1 | A new folder, `src/goals/priors/`, so the files of the 29 November survey are not overwritten |
+| C2 | Own number from the 462 placements of the two kings under folding, 64 squares of the rook, and the side to move |
+| C3 | Removed on 30 November 2026, at the designer's direction |
+| C4 | The boundary given as a configuration, with the rules-decided exit marked redundant in KRvK's own configuration |
+| C5 | Regions by net type and defending king square |
+| C6 | The goal does the backward step and the engine confirms it |
+| C7 | Removed on 30 November 2026. The certification check replaces it |
+| C8 | Where a board state does not certify, check as few board states further down as will certify it |
+| C9 | Removed on 30 November 2026. Step 5 follows survey statement 48 |
+| C10 | Where no addition covers a board state, it is recorded, and what follows is not chosen |
+| C11 | Measure again only the board states whose searches a change touches, which relies on one thread, cleared memory and a position limit giving the same search each time. If recording what each search visited is too large, measure all again |
+| C12 | t counted in searched positions so that runs repeat |
+| C13 | W=4 and 10,000 first |
+| C14 | No limit x in KRvK, so every slower move counts |
+| C15 | Priors and the catalog saved after each pass |
+| C16 | The check starts shallow and deepens up to the window |
+| C17 | The check walks every move itself with the engine's move generator, and a result already recorded ends a line and is not walked again |
+| C18 | A branch of a check is the own proof tree of the board state it starts from, certified to the depth checked from it |
+| C19 | The catalog, what a record holds, and checking again what ended on a removed prior |
+| C20 | The rules for combining parts, and reading them for a draw's destination |
+| C21 | A certified board state becomes a prior only where trying it shows it belongs in the arrangement, and otherwise stays in the catalog |
+| C22 | The working distances check the certification code and do not reject a certification for what needs more than its limit |
+| C23 | Searched positions stand in for proof size. The cost of a board state is the smallest of the test values at which it is played optimally, and the allowance is judged at t itself |
+| C24 | One change at a time, by the rules of the two phases: in phase 1 the most board states covered for each added bit, in phase 2 fewer bits, then fewer searched positions. It should find a good arrangement and is not shown to find the best. A change that helps only together with another is not found. It is kept replaceable in the code |
+| C25 | Use is its own goal file, which cannot reach the progression pieces |
+| C26 | After a change, affected children and conditions are derived again and certifications that leaned on it are checked again |
+| C27 | The goal holds the current child as its target over the moves, and scores reaching it by the search's own count of plies |
+| C28 | From a board state not yet on a child trail, the prior reached soonest is taken up |
+| C29 | Board states are measured both as fresh starts and as reached along child trails, including after a deviation |
+| C30 | Covered means played optimally with the current priors at the run's t |
+| C31 | Which prior is taken besides the child: both rules of step 5 are built as a setting and measured, (a) the soonest forced, the child on a tie, and (b) another prior only where the child is not forced |
+| C32 | The first build makes no prior from a result that only combined parts certify |
+
+---
+
+## 8. Open, and left open on purpose
+
+**Left open on purpose. Not blockers.**
+- The values of t and the allowance, settled last [spec: goals general 30]. Runs use test values.
+- Part-wise certification and how it extends [spec: the designer, 30 November 2026]. This covers what d a result records when only combined parts certify it, and which inputs regenerate a certification (exact check 28). The session also counts under it whether a part holds beyond the count and history it was checked under. For the first run each board state is judged from a count of zero [spec: survey 19].
+- What judges a move where no distance reference exists, left for after the survey [spec: survey 24]. KRvK uses the working distances.
+- Whether a destination lies within the boundary or downstream, which is variable and not hard-coded [spec: goals general 23].
+- What the storage outside the window is and how it is connected [spec: survey 47].
+
+**Not yet given, tried or measured.** Removed entries keep their numbers.
+
+1. Removed. (30 November 2026, left open on purpose, above.)
+2. Removed. (30 November 2026, left for after the survey: survey 24.)
+3. Removed. (30 November 2026, variable on purpose: goals general 23.)
+4. Removed. (30 November 2026, answered: goals general 28.)
+5. Whether a stalemate condition justifies its storage. The designer states that his logic on it will follow (record §3.2).
+6. Whether a fetch from storage outside the window can be relied on from where the engine runs (survey 45). KRvK holds all of it in the window.
+7. Build time and the time of trying changes. Neither is measured.
+8. Removed. (30 November 2026, left open on purpose, above.)
+9. Removed. (30 November 2026, left open on purpose, above.)
+10. Removed. (30 November 2026, left open on purpose, above.)
+11. Removed. (30 November 2026, answered by the designer: record statement 17.)
+12. How candidates are narrowed where a tree has too many to try. A code choice not yet made.
+13. Removed. (30 November 2026, answered: survey 48.)
+
+**What KRvK cannot show:** a generated irreversible exit, or any dependency on a downstream boundary (record §0).
+
+---
+
+## 9. Provenance
+
+Written on 30 November 2026 by the session, at the designer's direction, from the survey goal file, the survey empirical record, the goals general file, the construction file, the bridge file and the engine source. Items marked [spec] restate the designer's statements and those marked [source] were read and not run. Everything marked C is the session's. Nothing was built or run in making it. Corrected the same day, at his direction, on what d is: §3, step 5 and §6 were revised, C3 was removed, and the open items on d in §8 were replaced. Later the same day, at his direction, direction taken from d was removed and what d is was restated. Later the same day, at his direction, step 5 was revised so that every prior undergoes its own depth certification before it is added, C8 and C10 were changed, C9 was removed and C16 added. Later the same day, at his direction, the certification protocol was added to §4 from his review, the engine's search was replaced in certification by a check that walks every move, the catalog and the combining of parts were added with choices C17 to C22, C7 was removed, the statement in §2 on what can be switched off was corrected, and §4, §5, §6 and §8 were revised to match. Later the same day, at his approval, the loop was added to §4, step 5 was replaced by the arrangement of priors under the time allowance (record statement 16), with removal as one of its changes, the line on deviations took in board states the engine plays without a prior, progression and use were set side by side with use as its own goal file, C10, C11 and C21 were changed, C23 to C26 and open items 11 and 12 were added, and §1, §2, §3, §5 and §6 were revised to match. Later the same day, at his direction, play following the child was added to step 5 from record statement 17, priors for both sides were integrated, step 5 was split into the two phases of cost model statement 19, the test on another machine was added to step 6, C2, C10, C20 and C24 were revised, C27 to C30 and open item 13 were added, open item 11 was removed, and the status, §2, §3, §4, §5 and §6 were revised to match. Later the same day, at his approval, step 5 was corrected on a deviation from survey statement 48, with choice C31, answered and deliberately open points were taken out of the open list in §8, part-wise certification and its extensions were marked as left open on purpose at his direction, choice C32 was added, and step 2, §4, §5, §6 and §7 were revised to match.

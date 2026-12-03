@@ -1,6 +1,6 @@
 # F Goal: The Survey, Code Implementation
 
-**Status.** Begun on 30 November 2026 at the designer's direction, as the file the code implementation accumulates in. The plan in it is under review. Nothing in it is approved for coding, and no code has been written from it. Stages are judged one at a time (§6). His approvals so far, on 1 December 2026, covered changes to the plan and not coding. It is a companion to `boundary_board_states_f_p_survey_goal.md` and `boundary_board_states_f_p_survey_empirical_record.md`. It changes neither, adds no primitive and does not touch the hard core. §7 notes the choices held against survey statements 60 to 65.
+**Status.** Begun on 30 November 2026 at the designer's direction, as the file the code implementation accumulates in. The plan in it is under review. Stage A is approved, built and run (2 December 2026, §6). Nothing else in it is approved for coding. Stages are judged one at a time (§6). It is a companion to `boundary_board_states_f_p_survey_goal.md` and `boundary_board_states_f_p_survey_empirical_record.md`. It changes neither, adds no primitive and does not touch the hard core. §7 notes the choices held against survey statements 60 to 65.
 
 **Naming.** This file names the engine, Stockfish 19, and the pieces of the example, because it is the implementation of that example in that engine.
 
@@ -38,7 +38,7 @@ New files in their own folder, `src/goals/priors/` [C1], run through the bridge.
 
 | File | Holds | Steps |
 |---|---|---|
-| `boundary.h` | The boundary configuration, board state numbers, folding. No piece specifics | 1 |
+| `boundary.h` | The boundary configuration (the unit is a setting), board state numbers, folding | 1 |
 | `conditions.h` | The numbered condition list, which is the generated set, nets as programmable attributes, spigot and inverse, as its own part | 2, 3 |
 | `krvk.h` | The only file particular to KRvK: its configuration and net composition | 1 to 3 |
 | `walk.h` | The walk back from the conditions | 4 |
@@ -47,7 +47,7 @@ New files in their own folder, `src/goals/priors/` [C1], run through the bridge.
 | `certify.h` | The certification check and the certification catalog | 5 |
 | `engine_runs.h` | What the goal does with priors during a search. Progression and use share it, so progression measures what use does | 5, 6 |
 | `survey.h` | The progression pass: baseline, measuring, changes to the arrangement, reports | 4, 5 |
-| `krvk.cpp` | The master goal file for progression, with its settings | 1 to 5 |
+| `krvk.cpp` | The master goal file for progression, with its settings. In stage A a thin version that runs the checks | 1 to 5 |
 | `krvk_use.cpp` | The master goal file for use. It loads the finished priors and carries the search between priors with its pruning, and cannot reach the check, the catalog, the working distances or Syzygy [C25] | 6 |
 | `check.py` | An independent check outside the engine | all |
 
@@ -126,7 +126,7 @@ Then use: the finished priors only.
 
 - **General:** what irreversible moves have fixed, such as material, pawn squares and castling rights. It is the first integrated specification [spec: survey 36].
 - **KRvK:** king and rook against king, no pawns, no castling rights.
-- **Code:** a configuration the goal reads [C4]. Numbering, the allowed folding and which moves leave the boundary follow from it. KRvK folds by eight symmetries [spec: survey 17].
+- **Code:** a configuration the goal reads [spec: survey 25]. Numbering, the allowed folding and which moves leave the boundary follow from it. KRvK folds by eight symmetries [spec: survey 17].
 - **Shows it works:** every number converts back to its board state, and folding and unfolding agree.
 
 ### Step 2. Conditions
@@ -138,10 +138,10 @@ Then use: the finished priors only.
 
 ### Step 3. Generation and the spigot function
 
-- **General:** generation and the spigot function are composed together, with nets as programmable attributes of the conditions, and the structure of the generation is the addressing [spec: survey 28, 35, 40]. Specific regions can be generated [spec: survey 42]. The conditions can be held off the window and fetched part-wise [spec: survey 45, 47]. What is fixed for any boundary is what a composition has to give: the numbered conditions, a spigot function and its inverse composed with the generation, and less storage than what they replace [spec: survey 27 to 29]. How the parts are composed is an integrated specification, an optimizable front fitted to each boundary, for whatever approach works best [left open; spec: survey 28, 31, 40 to 42; the designer, 30 November 2026].
-- **KRvK:** a first composition, which is one choice [C5]. Two nets: a mate, where the defending king is attacked, and a stalemate, where it is not. A region for each net and defending king square. Within it, for each attacking king square, the rook squares from which the rook covers every square the attacking king leaves to the defending king, without standing on one of them. Everything is held in the window, said to be, and fetches are counted [spec: record statement 10].
+- **General:** generation and the spigot function are composed together, with nets as programmable attributes of the conditions, and the structure of the generation is the addressing [spec: survey 28, 35, 40]. Specific regions can be generated [spec: survey 42]. The conditions can be held off the window and fetched part-wise [spec: survey 45, 47]. What is fixed for any boundary is what a composition has to give: the numbered conditions, a spigot function and its inverse composed with the generation, and less storage than what they replace [spec: survey 27 to 29]. How the parts are composed is an integrated specification, an optimizable front fitted to each boundary, for whatever approach works best [left open; spec: survey 28, 31, 40 to 42, 67; the designer, 30 November and 2 December 2026].
+- **KRvK:** a first composition, which is a placeholder under an integrated specification and not a decision [C5; spec: survey 67]. Two nets: a mate, where the defending king is attacked, and a stalemate, where it is not. A region for each net and defending king square. Within it, for each attacking king square, the rook squares from which the rook covers every square the attacking king leaves to the defending king, without standing on one of them. Everything is held in the window, said to be, and fetches are counted [spec: record statement 10].
 - **Code:** the generator is its own part, so another composition can take its place. Counts for each region, found by generating it once, give the spigot function without holding the list. The inverse finds the region and confirms by the other direction.
-- **Shows it works:** every number survives the round trip. The size of the generator is measured against the entries it replaces [spec: survey 29].
+- **Shows it works:** every number survives the round trip. The size of the generator is measured against the entries it replaces [spec: survey 29], and reported. At this scale its efficiency is left to be improved after the code implementation [spec: survey 67].
 
 ### Step 4. The walk back
 
@@ -152,8 +152,8 @@ Then use: the finished priors only.
   - The board states with a White move into it, not yet reached, form the next layer.
 - **Code:** only reversible moves are stepped backward, since an irreversible one is an exit. The engine cannot step backward from an arbitrary board state, so the goal does it and confirms each step by playing it forward in the engine [C6].
 - **Both sides:** the side with only the king cannot win. Its move is judged by whether it keeps the draw, which the same working data shows. Draws with no destination are left unresolved [spec: goals general 27].
-- **Working data:** the layer is the distance to mate, used only to judge moves. It is not d, and it is not the distance to the child that a prior holds (survey 56), which the certification check finds. It is not stored in priors.
-- **Shows it works:** all 21,959 folded board states with White to move are reached [spec: survey 17, 44], the longest at 31 plies, in agreement with Syzygy.
+- **Working data:** the layer is the distance to mate, used only to judge moves. It is not d, and it is not the distance to the child that a prior holds (survey 56), which the certification check finds. It is not stored in priors. In the example it is a table over every board state, kept apart in the ledger as scaffolding.
+- **Shows it works:** all 21,959 folded board states with White to move are reached [spec: survey 17, 44], the longest at 31 plies (32 counting Black to move), in agreement with Syzygy.
 
 ### Certification: the protocol
 
@@ -198,7 +198,7 @@ Combining partial certifications into a full one (item 6) is part-wise certifica
 **The certification catalog** [C19]
 - It is kept outside the priors, which do not carry the derivation [spec: exact check 28; goal work file §3 reading 1].
 - A record holds the board state number, the depth checked from it, what was shown and by which move, the priors and records its lines ended on, and the settings of the run.
-- Which inputs are enough to regenerate a certification remains to be found [left open; spec: exact check 28]. What a record holds here is one choice [C19].
+- Which inputs are enough to regenerate a certification remains to be found [left open; spec: exact check 28]. What a record holds here is one choice, a placeholder in stage B [C19].
 - Its size is reported apart from the priors.
 
 **d in the survey.** Each prior is made from a single check of its board state, and d is the depth checked from it. What d records where only combined parts certify a result is kept in §9.
@@ -324,6 +324,7 @@ The report for each run:
 - Checks run, catalog records and bytes, certifications within the limit and full, and what was left uncertain.
 - Each deviation: board state number, move, thrown away or slower, distance before and after [spec: survey 18].
 - Slower moves whose better route needs more than the limit, listed apart from what counts against coverage.
+- The ledger of every part, in bits, with where the example keeps it, where the approach puts it, and how it grows [spec: survey 68].
 - Once for the run: t, set depth, settings, build and machine [spec: survey 12].
 
 Priors, the catalog and the measurements are saved after each pass, so that a run can resume and later goals can load them [C15]. A survey can also load a prior to start from [spec: survey 59]. How it enters the loop is left open (§8).
@@ -336,10 +337,25 @@ Each stage stops for the designer.
 
 | Stage | Covers | Expected | Waits on |
 |---|---|---|---|
-| A | Steps 1 to 3 | 216 and 68, every number round-trips, generator size | Approval, C1 and C4 to C5 |
-| B | Step 4, the certification check and the catalog | 21,959 reached, agreement with Syzygy, a recorded certification reproduced by regenerating it, checks per second | Approval, C6, C16 to C19, C22 |
+| A | Steps 1 to 3 | 216 and 68, every number round-trips, generator size | Done, 2 December 2026 (below) |
+| B | Step 4, the certification check and the catalog | 21,959 reached, agreement with Syzygy, a recorded certification reproduced by regenerating it, checks per second, and a ledger of every part in or outside the window [spec: survey 68] | Done, 2 December 2026 (below) |
 | C | Baseline, then step 5 phase 1 and phase 2, short mates first as a trial, then all | Coverage by layer for both sides, priors and where they sit, the two rules of C31 compared, bytes of an entry from the counts | Approval, C23, C24, C26 to C31, C35, C36, C38, C39, C41 |
 | D | Step 6, the runs of §5, and the test on the hosting machine | Use cost against progression cost | Stage C, C25 |
+
+**Stage A, built and run (2 December 2026).** `boundary.h`, `conditions.h`, `krvk.h`, a thin `krvk.cpp` and `check.py`, with a README, as `survey_stage_a.zip`. It holds no priors and starts no search. The generator and spigot are a demonstration of principle and not a requirement of the code, marked so in each file [spec: survey 67]. The unit (rook, queen, bishop or knight) is configuration, KRvK is the stage and the others serve the scaling rows. The output on the designer's machine and in the session was identical, and `check.py`, which shares no code with the goal files, agreed on all 65 figures: 399,112 legal board states and 50,015 folded (21,959 White to move, 28,056 Black to move); 36 conditions folded (27 mates, 9 stalemates), and 216 mates and 68 stalemates over every orientation, by the engine's rules, python-chess and the generator; the spigot function and its inverse without failure at every stored depth.
+
+The goal prints a ledger: each part in bits, where the example keeps it and where the approach puts it. For KRvK, the full list is 648 bits and the configuration 10, 80 and 112 bits at depths 1, 2 and 3, with 130, 13 and 1 net resolutions to find one answer (930 with nothing stored). The numbering's king-pair table is 5,544 bits, more than the whole list, the same for all four boundaries, and it can be computed and not held (C2, replaceable). Across the four boundaries the depth 2 configuration stays between 60 and 140 bits while the list goes from 90 to 2,790, and depth 3 grows with the list (1,035 bits for KQvK). Four small points are a shape and not a scaling law.
+
+**Stage B, built and run (2 December 2026).** `walk.h`, `certify.h`, `krvk_b.cpp` and `check_b.py`, with a README, as `survey_stage_b.zip`. Stage A's files are unchanged. It holds no priors and starts no search. The walk back starts from the 27 mates and confirms each of 524,335 steps back by the engine's own moves, reaching 21,959 board states with White to move and 25,260 with Black to move, the longest 31 and 32 plies. The check walks every move of both sides to the window, deepening from 1, and certified 189, 776, 1,260, 1,498 and 2,105 board states at windows 2, 4, 6, 8 and 10: exactly those whose working distance is within the window, with that distance and a first move one layer nearer, none missed or wrong. One that needs more plies than the window stays uncertain and is not counted wrong [C22]. With the placeholder catalog the answers were the same as with none, and window 6 took 0.3 s instead of 352 s. A sample of records and of the checks that began them was run again from their inputs and reproduced. The window is a setting (`STAGE_B_WINDOWS`); the run with no catalog is capped at 4 because it grows about thirteen times for each two plies. The output on the designer's machine and in the session was identical apart from time. His run found no table files, so the working distances were compared with Syzygy in the session, and again with the designer's own KRvK files. `check_b.py`, which shares no code with the goal files and takes distances from the tables, agreed on the layers, totals and certified counts for both outputs. Of six deliberately broken copies four failed, and two (a failed record answering one ply too widely, an exact record answering beyond the plies left) gave the same results, which is not a proof that they are harmless. Ledger [spec: survey 68]: the working distances are 283,314 bits (47,219 board states, 6 bits each), scaffolding of this boundary and not the approach's storage; the placeholder catalog, a record for every board state met, is 1,274,585 bits at the largest window, more than any other part of the example, which is a reason for C19 to stay open; the largest check tree held 11,342 board states, transient; the walk took 0.1 s.
+
+**Generalization to other segments, to be considered [spec: survey 69].** The aim is that any irreversible segmented boundary can be given to the same workflow. Stages A and B demonstrate the specified process on KRvK, and the parts below are where KRvK's shape sits in the code. They are modular and replaceable. Several are in the workflow files and not only the boundary files, so those will change too. Nothing here is decided, and what separates a segment's parts from the workflow's is an open integrated specification, taken up when stage C is written.
+- `boundary.h`: the board state as three squares and a side, the numbering by king pairs, the legality test, and folding by the eight board symmetries (which do not hold with pawns or castling).
+- `conditions.h`, `krvk.h`: the generator's structure (netted king, other king, unit) and the nets.
+- `walk.h`: the step back for exactly these three piece kinds, the board written out for the engine, no uncaptures, no irreversible exits.
+- `certify.h`: the board state number from three pieces, the taken unit and the stalemate as draws, and one side only able to win.
+- `krvk_b.cpp`: the KRvK constants and names.
+- A fault in the stage B test logic, found by that run and corrected (revision 2, 2 December 2026): a drawn board state with White to move has no working distance and was read as within the window. KRvK has none, so its results stood. With a bishop it gave 24,178 missed and a failure; after the fix, 0 missed and a pass, identical on the designer's machine and in the session. The unit is now a setting. A boundary with both won and drawn White-to-move board states has not been run.
+- Run with another unit, stage B gave the same agreement with Syzygy for KQvK (distances agreeing, none missed or wrong), and found no mates for KBvK and KNvK. This is a change of unit and not of the segment's shape.
 
 Needed: the engine built with the final bridge patch and `goals=yes`, and `KRvK.rtbw` and `KRvK.rtbz` in one folder. The intended commands, to be confirmed when the files exist:
 
@@ -365,24 +381,23 @@ Held against survey 60, 63, 64 and 65 (1 December 2026). C27 to C31 and C36 read
 
 | Mark | Choice |
 |---|---|
-| C1 | A new folder, `src/goals/priors/`, so the files of the 29 November survey are not overwritten |
-| C2 | Own number from the 462 placements of the two kings under folding, 64 squares of the rook, and the side to move |
-| C4 | The boundary given as a configuration, with the rules-decided exit marked redundant in KRvK's own configuration |
-| C5 | KRvK's first composition of the generator: two nets, mate and stalemate, a region for each net and defending king square, and the rook squares found for each attacking king square. One choice of an integrated specification |
-| C6 | The goal does the backward step and the engine confirms it |
+| C1 | A new folder, `src/goals/priors/`, so the files of the 29 November survey are not overwritten. Decided on 2 December 2026 by the designer as a practical choice and not a blocker |
+| C2 | Own number from the 462 placements of the two kings under folding, 64 squares of the rook, and the side to move. Decided on 2 December 2026 by the designer as practical and replaceable |
+| C5 | KRvK's first composition of the generator: two nets, mate and stalemate, a region for each net and defending king square, and the rook squares found for each attacking king square. This is a placeholder under an integrated specification and not a decision [spec: survey 67]. It names the conditions of this segment only, and can be replaced by any composition that gives the numbered conditions, a spigot function and its inverse, whether general or specific to the segment. Its efficiency is for improving after the code implementation |
+| C6 | The goal does the backward step and the engine confirms it. Decided on 2 December 2026 by the designer as practical and replaceable. Built in stage B |
 | C8 | Where a board state does not certify, check as few board states further down as will certify it |
 | C10 | Where no addition covers a board state, it is recorded, and what follows is not chosen |
 | C11 | Measure again only the board states whose searches a change touches, which relies on one thread, cleared memory and a set depth giving the same search each time. If recording what each search visited is too large, measure all again |
 | C12 | The allowance counted in searched positions so that runs repeat |
 | C13 | W=4, set depth 4 and 10,000 first |
 | C15 | Priors, the catalog and the measurements saved after each pass, for resuming and for later goals to load |
-| C16 | The check starts shallow and deepens up to the window |
-| C17 | The check walks every move itself with the engine's move generator. A recorded result ends a line, and is not walked again there, only where it answers for the plies the check has left |
-| C18 | A branch of a check is the own proof tree of the board state it starts from, certified to the depth checked from it |
-| C19 | The catalog, what a record holds, and checking again what ended on a removed prior |
+| C16 | The check starts shallow and deepens up to the window. Decided on 2 December 2026 by the designer as practical and replaceable |
+| C17 | The check walks every move itself with the engine's move generator. A recorded result ends a line, and is not walked again there, only where it answers for the plies the check has left. Decided on 2 December 2026 by the designer as practical and replaceable. He notes it may prove redundant where it rests on the engine's own evaluation, since use rests on navigation between priors |
+| C18 | A branch of a check is the own proof tree of the board state it starts from, certified to the depth checked from it. Decided on 2 December 2026 by the designer as practical and replaceable, as iterating the logic already stated. Stage B found no conflict |
+| C19 | The catalog, what a record holds, and checking again what ended on a removed prior. An open integrated specification, not a blocker of stage B (2 December 2026). The record in stage B is a placeholder: board state number, depth checked, result and move |
 | C20 | The rules for combining parts, and reading them for a draw's destination. Outside the survey, and kept in §9 |
 | C21 | A certified board state becomes a prior only where trying it shows it belongs in the arrangement, and otherwise stays in the catalog |
-| C22 | The working distances check the certification code and do not reject a certification for what needs more than its limit |
+| C22 | The working distances check the certification code and do not reject a certification for what needs more than its limit. Decided on 2 December 2026 by the designer as the reading of the d-depth limit: a more optimal route that needs certification beyond d does not invalidate the optimality certified within it |
 | C23 | How the speed front is measured in the first build: the searched positions that the search between a board state and its child takes, judged against the allowance and not capped by it. Storage is taken from the counts of the entries and the generator. Coverage is whether the priors alone reach every board state. The choice is for the speed measure only. Searched positions do not stand for the cost of a board state as a whole [spec: survey 61] |
 | C24 | One change at a time, by the rules of the two phases: in phase 1 the most board states covered for each added bit, in phase 2 fewer bits, then fewer searched positions. It should find a good arrangement and is not shown to find the best. A change that helps only together with another is not found. It is kept replaceable in the code |
 | C25 | Use is its own goal file, which cannot reach the progression pieces: the certification check, the catalog, the working distances and Syzygy. It carries its own pruned proof tree search between priors [spec: survey 66], which is a separate piece from the certification check |
@@ -397,7 +412,7 @@ Held against survey 60, 63, 64 and 65 (1 December 2026). C27 to C31 and C36 read
 | C38 | The child is written as a row index with a marker bit, or as a generated-set index with the marker. One way to write the reference, and variable |
 | C39 | How the distance is found: the first build takes the number of plies to the child from the line to it that the certification check finds. A choice. The distance is not d, and cannot be more than the depth its prior is certified to [spec: survey 57]. Where a child is chosen from equally optimal ones, it is the distance to the one chosen |
 | C41 | The measuring of step 5 also checks that every board state that is not a prior resolves, in a proof tree no deeper than the largest distance among the priors, to a prior that reaches its child, or to a draw. Where one does not, full coverage is not certified. It checks that the property of survey 63 holds in the arrangement |
-| C3, C7, C9, C14, C32 to C34, C37, C40 | Removed, and the numbers kept: C3 at the designer's direction; C7, replaced by the certification check; C9, step 5 follows survey statement 48; C14, coverage is judged within the certification limit (C30); C32, the survey does not combine parts; C33, no measure of nearness is hard-coded; C34, the distance in plies to the child replaces the condition field (survey 56); C37, answered by survey statement 54; C40, whether the first search reads the distance is answered by survey 62 and 63 |
+| C3, C4, C7, C9, C14, C32 to C34, C37, C40 | Removed, and the numbers kept: C3 at the designer's direction; C4, the boundary as a configuration, on 2 December 2026, since it restated survey 25 and had no meaning to the designer without its context, to be taken up if it emerges; C7, replaced by the certification check; C9, step 5 follows survey statement 48; C14, coverage is judged within the certification limit (C30); C32, the survey does not combine parts; C33, no measure of nearness is hard-coded; C34, the distance in plies to the child replaces the condition field (survey 56); C37, answered by survey statement 54; C40, whether the first search reads the distance is answered by survey 62 and 63 |
 
 ---
 
@@ -411,6 +426,8 @@ Held against survey 60, 63, 64 and 65 (1 December 2026). C27 to C31 and C36 read
 - What the storage outside the window is and how it is connected [spec: survey 47].
 - How the generator is composed, an optimizable front for each boundary [spec: survey 28, 31; the designer, 30 November 2026].
 - How the search between a board state and its child is done beyond the first approach [spec: survey 51].
+- What a catalog record holds and which inputs are enough to regenerate it, an open integrated specification, with a placeholder in stage B [C19; spec: exact check 28].
+- How a segment's parts are separated from the workflow's for any irreversible segmented boundary, an open integrated specification [spec: survey 69; §6].
 - How the child reference is written in an entry, a row or another form [spec: survey 55].
 - Whether the distance is used in telling a deviation [spec: survey 56, 57]. That the depth of the search between priors follows the distance is answered by survey 62.
 - What progression keeps about the search between priors [spec: survey 50].
@@ -423,6 +440,7 @@ Held against survey 60, 63, 64 and 65 (1 December 2026). C27 to C31 and C36 read
 7. Build time and the time of trying changes. Neither is measured.
 12. How candidates are narrowed where a tree has too many to try. A code choice not yet made.
 18. How the pruning of survey 64 is carried out in use, as its own piece of the use goal file. It is left variable [spec: survey 51, 66]. Survey 65 has candidates that resolve optimally equally viable within the certified bound, so what picks between them is not a gap, and C28 and C31 are held against it.
+19. Whether the cost model counts the list of conditions as its fold classes (36 for KRvK) or every orientation (284). Stage A reports both [spec: survey 17].
 
 **What KRvK cannot show:** a generated irreversible exit, or any dependency on a downstream boundary (record §0).
 
@@ -459,4 +477,4 @@ A part shows a mate within so many plies, or no mate within so many plies.
 
 ## 10. Provenance
 
-Written on 30 November 2026 by the session, at the designer's direction, from the survey goal file, the survey empirical record, the goals general file, the construction file, the bridge file and the engine source. Items marked [spec] restate the designer's statements and those marked [source] were read and not run. Everything marked C is the session's. Nothing was built or run in making it. It was revised on 30 November and 1 December 2026, at the designer's direction or approval, as his statements arrived.
+Written on 30 November 2026 by the session, at the designer's direction, from the survey goal file, the survey empirical record, the goals general file, the construction file, the bridge file and the engine source. Items marked [spec] restate the designer's statements and those marked [source] were read and not run. Everything marked C is the session's. Nothing was built or run in making the plan, and stage A was built and run on 2 December 2026 (§6). It was revised on 30 November, 1 December and 2 December 2026, at the designer's direction or approval, as his statements arrived.

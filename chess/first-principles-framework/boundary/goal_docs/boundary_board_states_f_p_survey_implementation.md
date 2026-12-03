@@ -1,6 +1,6 @@
 # F Goal: The Survey, Code Implementation
 
-**Status.** Begun on 30 November 2026 at the designer's direction, as the file the code implementation accumulates in. The plan in it is under review. Stage A is approved, built and run (2 December 2026, §6). Nothing else in it is approved for coding. Stages are judged one at a time (§6). It is a companion to `boundary_board_states_f_p_survey_goal.md` and `boundary_board_states_f_p_survey_empirical_record.md`. It changes neither, adds no primitive and does not touch the hard core. §7 notes the choices held against survey statements 60 to 65.
+**Status.** Begun on 30 November 2026 at the designer's direction, as the file the code implementation accumulates in. The plan in it is under review. Stages A and B are approved, built and run (2 December 2026, §6). Nothing else in it is approved for coding. Stages are judged one at a time (§6). It is a companion to `boundary_board_states_f_p_survey_goal.md` and `boundary_board_states_f_p_survey_empirical_record.md`. It changes neither, adds no primitive and does not touch the hard core. §7 notes the choices held against survey statements 60 to 65.
 
 **Naming.** This file names the engine, Stockfish 19, and the pieces of the example, because it is the implementation of that example in that engine.
 

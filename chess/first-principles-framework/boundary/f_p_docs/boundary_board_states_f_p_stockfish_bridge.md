@@ -108,7 +108,7 @@ These are offered for correction. They decide nothing. Readings 1, 6, 7 and 8 we
     - The remaining files are supporting machinery in which no decision for a goal was identified. A loaded goal still has access to them (statement 14).
     - A goal that collects information during a search has to handle the engine searching with several threads.
 13. **Repeated games, 29 November 2026.** On the designer's MacBook Air, the same start at depth 10 (a test value), one thread and cleared memory gave the same game twice. F drops repeats. The designer approved this for now, with the understanding that it can be variable under constraints for storage closer to the limit.
-14. **What statement 18 builds on, 29 November 2026.** Statement 18 builds on goals general 13, exact check 28, construction 67 and `goals/chain.py`, which chains in a line. The protocol is read as goal code, so the engine fixes no order. One goal file can include several pieces (tested here with a made-up network). A master goal file needs no engine change (statement 20).
+14. **What statement 18 builds on, 29 November 2026.** Statement 18 builds on goals general 13, EC 28 (survey goal file §5), construction 67 and `goals/chain.py`, which chains in a line. The protocol is read as goal code, so the engine fixes no order. One goal file can include several pieces (tested here with a made-up network). A master goal file needs no engine change (statement 20).
 15. **F and P under statement 19, 29 November 2026.** Statements 3 and 14 describe F and P as built into the engine. Under statement 19 the patch holds no F, P or loop. They can run inside the engine as goal code, and none is written yet. The session's reading is that their base logic does not depend on integrated specifications.
 
 ---
